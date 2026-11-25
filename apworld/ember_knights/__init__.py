@@ -2,6 +2,7 @@ import logging
 from typing import Any
 
 from BaseClasses import Item, ItemClassification, Location, Region
+from Options import OptionError
 from rule_builder.rules import Has
 from worlds.AutoWorld import World
 
@@ -32,6 +33,66 @@ def praxis_goal_is_unreachable_note(goal_is_praxis: bool, minimum_heat: int, sta
         f"Start Heat {start_heat}). At heat {ARCH_PRAXIS_HEAT} or more the game only offers the Arch Praxis fight, so the normal "
         f"Praxis fight will never appear. Defeating Arch Praxis completes a Praxis goal, so the seed stays winnable. Lower "
         f"Minimum Heat below {ARCH_PRAXIS_HEAT} (and Start Heat with it) to be able to face the normal Praxis."
+    )
+
+
+# The heat at and above which the game offers The Architect Reborn, the harder version of the DLC final boss. Taken from the
+# seed's design notes, not from the game's own code: the plugin cannot read it, so a seed under this heat only gets a warning.
+ARCHITECT_REBORN_HEAT = 25
+
+# The goal names the plugin reads from the slot data. A goal that needs two bosses lists both; the plugin completes the world
+# only once every boss named for the goal has been defeated.
+GOAL_SLOT_NAMES = {
+    Goal.option_praxis: "praxis",
+    Goal.option_arch_praxis: "arch_praxis",
+    Goal.option_any_praxis_and_architect: "any_praxis_and_architect",
+    Goal.option_arch_praxis_and_architect_reborn: "arch_praxis_and_architect_reborn",
+}
+
+
+def goal_needs_dlc(goal: int) -> bool:
+    """True for the goals that include a DLC boss, so they cannot be reached with the DLC off."""
+    return goal in (Goal.option_any_praxis_and_architect, Goal.option_arch_praxis_and_architect_reborn)
+
+
+def goal_dlc_error(goal: int, dlc_enabled: bool, boss_variants: bool) -> str | None:
+    """Returns the reason a goal cannot be reached with these options, or None when it can.
+
+    A combined goal includes the Architect, which only exists with the DLC. The Reborn goal also needs The Architect Reborn,
+    which is a boss variant and is left out when Boss Variants is off, so it would have no check and no way to finish.
+    """
+    if not goal_needs_dlc(goal):
+        return None
+    if not dlc_enabled:
+        return (
+            "This goal includes The Architect, which is part of the Wrath of the Architect DLC. Turn on the Wrath of the "
+            "Architect DLC option (dlc: true), or pick the Praxis or Arch Praxis goal."
+        )
+    if goal == Goal.option_arch_praxis_and_architect_reborn and not boss_variants:
+        return (
+            "The Arch Praxis And Architect Reborn goal needs The Architect Reborn, which is a boss variant. Turn Boss "
+            "Variants on, or pick the Any Praxis And Architect goal."
+        )
+    return None
+
+
+def architect_reborn_goal_note(goal: int, minimum_heat: int, start_heat: int) -> str | None:
+    """Returns a warning when the Reborn goal may be impossible at this heat, or None when it needs no warning.
+
+    Like the Arch Praxis note, this looks at the lowest heat the seed can ever have: the active heat never goes below the
+    minimum heat and never above the start heat. It is a warning because the exact rule comes from the design notes and the
+    plugin cannot read it from the game.
+    """
+    if goal != Goal.option_arch_praxis_and_architect_reborn:
+        return None
+    lowest_possible_heat = min(int(start_heat), int(minimum_heat))
+    if lowest_possible_heat >= ARCHITECT_REBORN_HEAT:
+        return None
+    return (
+        f"Goal is Arch Praxis And Architect Reborn, but the lowest heat this seed can ever have is {lowest_possible_heat} "
+        f"(Minimum Heat {minimum_heat}, Start Heat {start_heat}). The Architect Reborn is only offered at heat "
+        f"{ARCHITECT_REBORN_HEAT} or more, so at a lower heat the goal may be impossible to finish. Raise Minimum Heat and "
+        f"Start Heat to {ARCHITECT_REBORN_HEAT} or more to be sure the fight can appear."
     )
 
 
@@ -141,12 +202,21 @@ class EmberKnightsWorld(World):
 
     def generate_early(self) -> None:
         self.dlc_enabled = bool(self.options.dlc)
+        # A goal that includes the Architect cannot be reached without the DLC, so refuse to generate a seed nobody can win.
+        goal_error = goal_dlc_error(int(self.options.goal.value), self.dlc_enabled, bool(self.options.boss_variants))
+        if goal_error:
+            raise OptionError(f"Ember Knights ({self.player_name}): {goal_error}")
         note = praxis_goal_is_unreachable_note(
             self.options.goal == Goal.option_praxis, int(self.options.minimum_heat), int(self.options.start_heat)
         )
         if note:
             # A warning, not an error: the seed is still winnable because Arch Praxis completes a Praxis goal.
             logging.warning("Ember Knights (%s): %s", self.player_name, note)
+        reborn_note = architect_reborn_goal_note(
+            int(self.options.goal.value), int(self.options.minimum_heat), int(self.options.start_heat)
+        )
+        if reborn_note:
+            logging.warning("Ember Knights (%s): %s", self.player_name, reborn_note)
         extra_count = max(0, min(len(CATALOG.weapons), int(self.options.extra_starting_weapons)))
         chosen = self.random.sample(CATALOG.weapons, extra_count)
         self.starting_weapon_ids = [1, *sorted(weapon.weapon_id for weapon in chosen)]
@@ -297,13 +367,30 @@ class EmberKnightsWorld(World):
         if self.dlc_enabled:
             self._create_dlc_regions(menu, regions, dlc_regions)
 
-        if self.options.goal == Goal.option_praxis:
+        goal = int(self.options.goal.value)
+        if goal == Goal.option_praxis:
             regions["Netherra"].add_event(
                 "Praxis Victory", "Victory", location_type=EmberKnightsLocation, item_type=EmberKnightsItem
             )
-        else:
+        elif goal == Goal.option_arch_praxis:
             regions["Architect's Realm"].add_event(
                 "Arch Praxis Victory", "Victory", location_type=EmberKnightsLocation, item_type=EmberKnightsItem
+            )
+        else:
+            # A combined goal is two fights, and the world is complete only when both are won, so each boss gets its own
+            # event and the completion rule asks for both. Any Praxis means the normal fight or Arch Praxis, and Netherra is
+            # where the Praxis fight lives, so it stands for both; the Reborn goal needs Arch Praxis itself, which lives in
+            # the Architect's Realm. The Architect is fought in the DLC's Architect Level.
+            praxis_region = "Netherra" if goal == Goal.option_any_praxis_and_architect else "Architect's Realm"
+            praxis_event = "Praxis Victory" if goal == Goal.option_any_praxis_and_architect else "Arch Praxis Victory"
+            regions[praxis_region].add_event(
+                praxis_event, "Praxis Defeated", location_type=EmberKnightsLocation, item_type=EmberKnightsItem
+            )
+            architect_event = (
+                "The Architect Victory" if goal == Goal.option_any_praxis_and_architect else "The Architect Reborn Victory"
+            )
+            dlc_regions[CATALOG.dlc_regions[-1]].add_event(
+                architect_event, "Architect Defeated", location_type=EmberKnightsLocation, item_type=EmberKnightsItem
             )
 
     def _create_dlc_regions(self, menu: Region, regions: dict[str, Region], dlc_regions: dict[str, Region]) -> None:
@@ -352,7 +439,14 @@ class EmberKnightsWorld(World):
             previous_clear_item = clear_item
 
     def set_rules(self) -> None:
-        self.set_completion_rule(Has("Victory"))
+        if int(self.options.goal.value) in (
+            Goal.option_any_praxis_and_architect,
+            Goal.option_arch_praxis_and_architect_reborn,
+        ):
+            # Both fights must be won, not either one.
+            self.set_completion_rule(Has("Praxis Defeated") & Has("Architect Defeated"))
+        else:
+            self.set_completion_rule(Has("Victory"))
 
     def create_items(self) -> None:
         # Every skill in the big pool that is not a starting skill is an item. The tablet skills keep their locations (the
@@ -449,6 +543,6 @@ class EmberKnightsWorld(World):
             slot_data["heat_mode"] = "curated_heat_difficulty"
         else:
             slot_data["heat_mode"] = "random_assortment"
-        slot_data["goal"] = "arch_praxis" if self.options.goal == Goal.option_arch_praxis else "praxis"
+        slot_data["goal"] = GOAL_SLOT_NAMES[int(self.options.goal.value)]
         slot_data["mod_version"] = "1.6.4"
         return slot_data

@@ -85,13 +85,13 @@ public static class GameActions
     }
 
     /// <summary>
-    /// Overrides every active base-game Ember Tree node unlock and upgrade level to cost 1 Archipelago Coin,
-    /// and synchronizes the save slot's shard balance with <paramref name="totalCoinsReceived"/> minus the
-    /// number of upgrades currently invested in the tree.
+    /// Keeps the Archipelago Coin balance in step with the save and prepares the Ember Tree to be bought with it. Every
+    /// active base-game node and level is priced at 1 coin, and the tree's unlock flags are set. The save's own Ember
+    /// (<c>numShards</c>) is not written here: it belongs to the game, so Ember found in runs and spent in the pre-run
+    /// shop works as normal. The coins reach the Ember Tree only while its screen is open (see <see cref="EnterEmberTree"/>).
     /// </summary>
-    public static bool ApplyArchipelagoCoins(int totalCoinsReceived, out int availableCoins)
+    public static bool ApplyArchipelagoCoins(CoinLedger coins)
     {
-        availableCoins = Math.Max(0, totalCoinsReceived);
         try
         {
             ApplyEmberTreeCoinCosts();
@@ -110,15 +110,188 @@ public static class GameActions
             if (saveSlot.MarvinState != eMarvinState.WeaponModsUnlocked)
                 saveSlot.MarvinState = eMarvinState.WeaponModsUnlocked;
 
-            var spent = CalculateEmberTreeCoinsSpent(saveSlot);
-            availableCoins = Math.Max(0, totalCoinsReceived - spent);
-            saveSlot.shardsSpent = spent;
-            saveSlot.numShards = availableCoins;
+            // One coin per upgrade, so the coins spent are the upgrades the save has invested. That survives a restart
+            // and a respec without being stored anywhere.
+            coins.SetSpent(CalculateEmberTreeCoinsSpent(saveSlot));
             return true;
         }
         catch (Exception exception)
         {
             ArchipelagoPlugin.LogSource.LogWarning($"Archipelago Coin sync is not ready: {exception.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The Ember Tree screen opens: hold the player's real Ember aside and show the tree the coin balance instead, which
+    /// is the number it reads to decide what is affordable. Two save fields are involved. <c>numShards</c> is the Ember the
+    /// tree shows. <c>shardsSpent</c> is the lifetime "Ember spent" total, which the game raises on every purchase and which
+    /// the display may subtract, so it is held at zero while the tree shows coins. Both real values are stashed here and
+    /// also written to the session state, so a crash while the tree is open cannot lose them. Safe to call twice.
+    /// </summary>
+    public static void EnterEmberTree(CoinLedger coins, SessionState? state, Action saveState)
+    {
+        try
+        {
+            var saveSlot = GameCode.Game?.LocalSaveSlot;
+            if (saveSlot is null)
+                return;
+            coins.SetSpent(CalculateEmberTreeCoinsSpent(saveSlot));
+            var shown = coins.EnterTree(saveSlot.numShards, saveSlot.shardsSpent);
+            if (state is not null)
+            {
+                state.EmberStash = coins.StashedEmber;
+                state.ShardsSpentStash = coins.StashedSpent;
+                saveState();
+            }
+            saveSlot.shardsSpent = 0;
+            saveSlot.numShards = shown;
+        }
+        catch (Exception exception)
+        {
+            ArchipelagoPlugin.LogSource.LogWarning($"Could not show coins to the Ember Tree: {exception.Message}");
+        }
+    }
+
+    /// <summary>
+    /// The player bought something while the tree was open. The game's own purchase has just lowered <c>numShards</c> and
+    /// raised <c>shardsSpent</c>, so both are rewritten here: the coin ledger takes the amount, the tree is shown the
+    /// updated coin balance, and "Ember spent" goes back to zero. Without that second step the one purchase would count
+    /// twice, once as the lower balance and once as the raised total.
+    /// </summary>
+    public static void NoteEmberTreeSpend(CoinLedger coins, int amount)
+    {
+        try
+        {
+            var saveSlot = GameCode.Game?.LocalSaveSlot;
+            if (saveSlot is null || !coins.TrySpend(amount, out var available))
+                return;
+            saveSlot.numShards = available;
+            saveSlot.shardsSpent = 0;
+        }
+        catch (Exception exception)
+        {
+            ArchipelagoPlugin.LogSource.LogWarning($"Could not record the coin spend: {exception.Message}");
+        }
+    }
+
+    /// <summary>
+    /// The Ember Tree screen closes: put the player's real Ember and "Ember spent" total back. Does nothing when the tree
+    /// was never opened, so a stray close can never overwrite Ember with the coin balance.
+    /// </summary>
+    public static void LeaveEmberTree(CoinLedger coins, SessionState? state, Action saveState)
+    {
+        try
+        {
+            var restore = coins.LeaveTree();
+            if (restore is null)
+                return;
+            var saveSlot = GameCode.Game?.LocalSaveSlot;
+            if (saveSlot is not null)
+            {
+                saveSlot.numShards = restore.Value.Ember;
+                saveSlot.shardsSpent = restore.Value.ShardsSpent;
+            }
+            if (state is not null)
+            {
+                state.EmberStash = null;
+                state.ShardsSpentStash = null;
+                saveState();
+            }
+        }
+        catch (Exception exception)
+        {
+            ArchipelagoPlugin.LogSource.LogWarning($"Could not give the Ember back after the tree closed: {exception.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Asks the game to redraw its top-left currencies (Ember and Ash) from the save, so the number on screen matches the
+    /// value the save holds right now. Does nothing before the HUD exists.
+    /// </summary>
+    public static void RefreshHudCurrencies()
+    {
+        try
+        {
+            GameCode.Game?.g_UI?.Hud?.RefreshTopLeftCurrencies();
+        }
+        catch (Exception exception)
+        {
+            ArchipelagoPlugin.LogSource.LogWarning($"Could not refresh the HUD currencies: {exception.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Gives the real Ember back when the mod stops being in charge (disconnect), if the tree was open at that moment.
+    /// </summary>
+    public static void RestoreEmberAfterTree(CoinLedger coins)
+    {
+        try
+        {
+            if (coins.PendingRestore is not { } pending)
+                return;
+            var saveSlot = GameCode.Game?.LocalSaveSlot;
+            if (saveSlot is not null)
+            {
+                saveSlot.numShards = pending.Ember;
+                saveSlot.shardsSpent = pending.ShardsSpent;
+            }
+            coins.LeaveTree();
+        }
+        catch (Exception exception)
+        {
+            ArchipelagoPlugin.LogSource.LogWarning($"Could not restore Ember on disconnect: {exception.Message}");
+        }
+    }
+
+    /// <summary>
+    /// A game stop while the tree was open leaves the coin balance in the save's Ember and the real values only in the
+    /// session state. Writes the stash back, once, on the first scan after reconnecting. Returns true when it did.
+    /// </summary>
+    public static bool RecoverInterruptedTree(SessionState state)
+    {
+        try
+        {
+            if (state.EmberStash is not { } stash)
+                return false;
+            var saveSlot = GameCode.Game?.LocalSaveSlot;
+            if (saveSlot is null)
+                return false;
+            saveSlot.numShards = stash;
+            if (state.ShardsSpentStash is { } spent)
+                saveSlot.shardsSpent = spent;
+            state.EmberStash = null;
+            state.ShardsSpentStash = null;
+            return true;
+        }
+        catch (Exception exception)
+        {
+            ArchipelagoPlugin.LogSource.LogWarning($"Could not recover Ember after an interrupted tree: {exception.Message}");
+            return false;
+        }
+    }
+    /// <summary>
+    /// Clears the coin count that older builds wrote into the save's Ember, once per seed. Returns true when it changed
+    /// the save. Ember collected after this is never touched.
+    /// </summary>
+    public static bool MigrateEmber(SessionState state)
+    {
+        try
+        {
+            if (state.EmberMigrated)
+                return false;
+            var saveSlot = GameCode.Game?.LocalSaveSlot;
+            if (saveSlot is null)
+                return false;
+            var migrated = CoinLedger.MigratedEmber(state.EmberMigrated, saveSlot.numShards);
+            if (migrated is { } value)
+                saveSlot.numShards = value;
+            state.EmberMigrated = true;
+            return migrated is not null;
+        }
+        catch (Exception exception)
+        {
+            ArchipelagoPlugin.LogSource.LogWarning($"Could not migrate the save's Ember: {exception.Message}");
             return false;
         }
     }
@@ -1050,8 +1223,10 @@ public static class GameActions
         if (game?.World is null)
             return false;
         world = game.World;
+        // The DLC worlds (8 to 11) and the Architect level (14) are run worlds too when the seed uses the DLC. Checking only
+        // the five base worlds left every trap armed for the whole DLC run, to fire in the next base world run.
         var area = (int)(world.currentArea?.areaName ?? 0);
-        if (area < RoomProgressTracker.FirstWorld || area > RoomProgressTracker.LastWorld)
+        if (!DlcPolicy.IsRunWorld(area, ArchipelagoPlugin.Instance?.Service?.DlcActive == true))
             return false;
 
         if (world.currentRoomCMP is null ||

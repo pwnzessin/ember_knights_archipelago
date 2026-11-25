@@ -27,7 +27,7 @@ You need Ember Knights on PC (Steam), and Archipelago **0.6.8 or newer** to gene
 3. **Start Ember Knights from Steam.** The first start is slow (a minute or two) because BepInEx prepares files for the game on your PC. Wait for the main menu.
 4. Load a **single-player** save. If you gave your connection details, the mod connects by itself. Otherwise press **F6**.
 
-That is the whole install. To update, close the game and run `Install.bat` from the newer zip again; your settings and progress are kept. To remove the mod, run `Uninstall.bat` (it keeps BepInEx and your saves), or `Install.bat -Uninstall -RemoveBepInEx` from a Command Prompt to remove BepInEx too.
+That is the whole install. To remove the mod, run `Uninstall.bat` (it keeps BepInEx and your saves), or `Install.bat -Uninstall -RemoveBepInEx` from a Command Prompt to remove BepInEx too.
 
 What the installer changes: it adds BepInEx (`winhttp.dll`, `doorstop_config.ini`, and the `BepInEx` and `dotnet` folders) and `BepInEx/plugins/EmberKnights.Archipelago` to the game folder, and writes `BepInEx/config/com.emberknights.archipelago.cfg`. On a fresh install that config also gets the standard on-screen settings (the HUD log window on, scale 0.8, held for 10 seconds, 0.4 idle opacity; see [Plugin config](#plugin-config)). The installer only adds a setting that is not in the config yet, so an update never changes a value you already have. The BepInEx download is checked against a known SHA-256 before anything is installed. It never touches your save files. The script is plain text; open `Install-EmberKnightsArchipelago.ps1` in Notepad to read exactly what it does.
 
@@ -64,11 +64,15 @@ Set `auto_connect = true` in the config if you want it to connect by itself a fe
 
 Use a fresh save for a new seed. Every Ember Tree node sends its check at the moment you buy it, whatever the save already held, so nothing you buy can be missed. On the first connect of a new seed, every weapon mod that is already unlocked is recorded and is not sent as a check.
 
+### Updating
+
+Close the game, run `Install.bat` from the newer zip, and replace `ember_knights.apworld` with the newer one. Your settings and progress are kept. Keep the plugin and the APWorld on the same version, and generate a new seed after updating: a seed from an older APWorld can lack newer options, and a YAML that still sets an option that no longer exists generates with a warning, so delete or rename it. Settings in your config that the plugin no longer uses are harmless and can be deleted.
+
 ## What the mod does
 
 - **Checks:** skill tablets, minibosses, bosses (with optional variants), Ember Tree upgrades, weapon mods (Ash upgrades), world-progress room milestones and relic orbs.
 - **Items:** skills, relics, weapons, Heat Reduction, Archipelago Coins, Ash and traps.
-- **Ember Tree:** upgrades cost Archipelago Coins, and normal run Ember no longer feeds the tree while connected.
+- **Ember Tree:** upgrades cost Archipelago Coins, and normal run Ember does not feed the tree while connected.
 - **Reverse Heat:** difficulty starts high and is lowered by Heat Reduction items (see the heat options below).
 - **Relic orbs:** the check is sent the moment you take the orb, whether you pick it up yourself or leave it on the ground and let the game pull it to you when you leave the room. You still hand the orb to Esper, and her reveal shows what that orb's location really holds. If it is one of your relics you see that relic. If it is anything else, the overlay names the item and the player it is for.
 - **Tooltips:** Ember Tree and Ash upgrades show an `AP:` line naming the item the check holds. On Ember Tree nodes it appears while the node can be bought, and stays after you buy it with a `(sent)` mark once its check has been sent.
@@ -76,7 +80,7 @@ Use a fresh save for a new seed. Every Ember Tree node sends its check at the mo
 - **Starting relics:** the base game gives every new save 43 ordinary relics for free (Bone Plate, Meteor, Magic Tome and others), and the other 53 come from relic orbs. All of them form one pool (with the DLC, the ten DLC orb relics join it too). You start with a random number of them (see `starting_relics`), and every other relic is an item in the multiworld. The orb checks do not change, and the 43 formerly free relics add items only, no new locations. At least seven of your starting relics are always Common relics that need no category to appear, so the first relic selects have several relics to rotate through instead of repeating the same few. Seeds generated before this option existed keep those 43 relics unlocked.
 - **Short relic selects:** a relic select (the "pick one of three" screen) rolls each card as Common about 84% of the time and only offers relics you could have, so a player who owns few relics can get one or two cards. While connected, a select that comes out short is topped up to three with relics you own that passed every one of the game's own checks. A select the game already filled is never touched. Turn it off with `fill_short_relic_selectors`.
 - **First shop:** the first shop of a new save is scripted to always sell Bone Plate, Tainted Conduit and an Apple Pie. While connected, the two scripted relic slots are rolled normally from the relics you own instead. The free Apple Pie stays. Disconnecting (F7) restores the scripted shop.
-- **DeathLink and traps:** optional. Traps are Enemy Ambush, Boss Ambush and Praxis Arena. The enemies of an Enemy Ambush Trap now appear spread out in a small grid instead of stacked on one spot, because nothing in the game collides and a stack died to a single area attack. With `trap_enemies_any_world` on, each trapped enemy is drawn from every world your seed includes instead of copying the room's own enemies.
+- **DeathLink and traps:** optional. Traps are Enemy Ambush, Boss Ambush and Praxis Arena. The enemies of an Enemy Ambush Trap appear spread out in a small grid, because nothing in the game collides and a stack on one spot would die to a single area attack. With `trap_enemies_any_world` on, each trapped enemy is drawn from every world your seed includes instead of copying the room's own enemies.
 - **Title screen:** a small line on the title screen says `Archipelago Mod <version>` and whether you are connected, and as which slot. It never shows the server address. Turn it off with `title_screen_label`.
 - **Overlay:** a status box shows connection state, heat and coins, with the latest Archipelago messages. See [HUD log window](#hud-log-window) for the optional in-game version.
 
@@ -86,7 +90,7 @@ These go in your player YAML under `Ember Knights:`. Defaults are in brackets.
 
 | Option | Values | What it does |
 | --- | --- | --- |
-| `goal` | `praxis` [default], `arch_praxis` | The boss that completes your world. Defeating Arch Praxis also completes a `praxis` goal, because at heat 15 or more the game only offers Arch Praxis. `arch_praxis` needs Arch Praxis itself. |
+| `goal` | `praxis` [default], `arch_praxis`, `any_praxis_and_architect`, `arch_praxis_and_architect_reborn` | The boss, or bosses, that complete your world. Defeating Arch Praxis also completes a `praxis` goal, because at heat 15 or more the game only offers Arch Praxis. `arch_praxis` needs Arch Praxis itself. The two combined goals need the DLC (`dlc: true`) and need you to defeat **both** bosses, in either order and in different runs: `any_praxis_and_architect` takes Praxis or Arch Praxis plus The Architect or The Architect Reborn, and `arch_praxis_and_architect_reborn` needs Arch Praxis and The Architect Reborn specifically (it also needs `boss_variants` on, and the game only offers The Architect Reborn at heat 25 or more, which generation warns about). Generation stops with an error if a combined goal is chosen without the DLC. |
 | `dlc` | on / off [default] | Include the Wrath of the Architect DLC: its four altered worlds and the Architect level, their minibosses and bosses, ten skill tablets, nineteen Hyper Gloves and Ember Buster weapon mods, ten more relic orbs and room milestones as checks, with the new skills, weapons and relics as items. **You must own the DLC.** See [DLC support](#dlc-support). |
 | `boss_variants` | on [default] / off | Include checks for alternate minibosses and world bosses. |
 | `start_heat` | 0-55 [25] | Starting difficulty in the game's modifier points. |
@@ -98,18 +102,14 @@ These go in your player YAML under `Ember Knights:`. Defaults are in brackets.
 | `extra_starting_weapons` | 0-6 [1] | Random extra base-game weapons unlocked from the start, besides the Ember Blade. |
 | `starting_skills` | 3-17 [3] | How many skills you start with, picked at random from one pool of every skill (the 7 standard skills, the 10 tablet skills, and the 10 DLC tablet skills when `dlc` is on). Every other skill becomes an item. The tablets stay checks. **Replaces `starting_standard_skills`.** |
 | `starting_relics` | 10-43 [10] | How many relics you start with, picked at random from one pool of every relic (the 43 the base game gives away, the 53 orb relics, and the 10 DLC orb relics when `dlc` is on). Every other relic becomes an item. At least seven of them are always Common relics that need nothing else to appear. |
-| `ash_filler_amount` | 0-50 [5] | Ash each Ash item gives. 50 Gold is no longer placed as filler, so Ash fills the filler slots. If this is 0 and `traps` is off, filler still falls back to Ash items. |
+| `ash_filler_amount` | 0-50 [5] | Ash each Ash item gives. Ash fills the filler slots. If this is 0 and `traps` is off, filler still falls back to Ash items. |
 | `traps` | on / off | Split the filler slots between Ash and trap items. |
 | `trap_enemies_any_world` | on / off [off] | Let the Enemy Ambush Trap draw its enemies from every world your seed includes (the five base worlds, plus the four altered worlds and the Architect level with `dlc` on), not only the world you are in. Bosses, minibosses, hatcheries and props are never drawn, and no DLC enemy is drawn without `dlc`. Only matters with `traps` on. |
 | `death_link` | on / off | Send and receive DeathLinks. |
 
 The seven standard skills are Inferno, Bomb, Missile, Chakram, Frost Wall, Furious Charge and Cloak and Dagger. A tablet skill that is not one of your starting skills is an item, and the tablet in the world is still a check either way.
 
-**Upgrading from 1.5 or older:** `starting_standard_skills` no longer exists. A YAML that still sets it generates with a warning for the unknown option and uses the default of 3 starting skills, so rename it to `starting_skills`. The number now counts every skill (up to 17), not only the standard ones, so 7 no longer means "all the standard skills".
-
-`starting_relics` replaces the old "always free" relics with items, so the number of items grows while the number of locations stays the same. The extra room comes from dropping 50 Gold, which is why filler is now Ash (and traps if enabled). The lowest setting (10) puts the most relics into the multiworld.
-
-Options that older versions had and that no longer exist (`relic_orb_checks`, and the `random_assortment_late_blitz` heat mode) were removed in 1.2.0. A YAML that still sets them generates with a warning for the unknown option, or fails for the removed heat mode name, so delete or rename them.
+`starting_relics` turns the relics that are always free into items, so the number of items grows while the number of locations stays the same. The extra room comes from not placing 50 Gold, which is why filler is Ash (and traps if enabled). The lowest setting (10) puts the most relics into the multiworld.
 
 ## Plugin config
 
@@ -139,13 +139,11 @@ The file is `BepInEx/config/com.emberknights.archipelago.cfg`. BepInEx creates i
 
 The `Gameplay` settings are fallbacks for seeds that do not carry the value. For a current seed the YAML decides, and these have no effect.
 
-The defaults in the table are the plugin's own. The installer starts a new config with a different on-screen look: `hud_log_window = true`, `hud_log_scale = 0.8`, `hud_log_hold_seconds = 10` and `hud_log_idle_opacity = 0.4` (the coin icon and title line are on either way). It writes a value only when that setting is missing from the config, so reinstalling or updating never overwrites a setting you have changed. A manual install, which skips the installer, gets the plugin's own defaults.
-
-If you upgrade from an older version, BepInEx leaves settings it no longer knows about in the file. They are harmless, and you can delete them.
+The defaults in the table are the plugin's own. The installer starts a new config with a different on-screen look: `hud_log_window = true`, `hud_log_scale = 0.8`, `hud_log_hold_seconds = 10` and `hud_log_idle_opacity = 0.4` (the coin icon and title line are on either way). It writes a value only when that setting is missing from the config, so it never overwrites a setting you have changed. A manual install, which skips the installer, gets the plugin's own defaults.
 
 ## DLC support
 
-Set `dlc: true` in your YAML to include **Wrath of the Architect**. It is off by default, and a seed made with it off is identical to one from before the DLC was supported. You must own the DLC, and the APWorld and the client mod both need to be 1.4.0 or newer.
+Set `dlc: true` in your YAML to include **Wrath of the Architect**. It is off by default. You must own the DLC.
 
 With it on, the seed adds these checks:
 
@@ -158,7 +156,7 @@ With it on, the seed adds these checks:
 | Relic orbs (numbered Relic Orb 54 to 63, after the base orbs) | 10 |
 | Room milestones in the four altered worlds (rooms 1, 3, 5 and 7) and the Architect level (rooms 1 and 3) | 18 |
 
-and these items: the ten DLC skills, the Hyper Gloves and the Ember Buster, and the ten DLC orb relics. The goal stays Praxis or Arch Praxis; the Architect is a check, not a goal. With `boss_variants` off, The Architect Reborn is left out.
+and these items: the ten DLC skills, the Hyper Gloves and the Ember Buster, and the ten DLC orb relics. The Architect and The Architect Reborn are checks, and can also be part of the goal (see `goal`). With `boss_variants` off, The Architect Reborn is left out.
 
 **How the logic works:** the DLC worlds are an alternate path you choose when starting a run, so they form their own chain (Mystic Forest, Inferno Bastille, Feudal Village, Utopic Labs, then the Architect level). The first DLC world opens once Steadfast Citadel is cleared, because the game unlocks the DLC after Evee and Praxis in that world, and each later DLC world needs the previous one cleared. The base worlds keep their own chain. DLC weapon mods need the matching DLC weapon.
 
@@ -183,15 +181,14 @@ Set `hud_log_window = true` to draw the Archipelago log on the game's own HUD in
 ## Known issues
 
 - **Ash from an item:** your Ash total updates (you can see it when buying), but the Ash number in the top-left HUD does not until the game refreshes it.
-- **Seeds that ran before this change:** a seed that had already received items before the unlock baseline existed keeps reporting every unlocked weapon mod. A new seed records the weapon mods that are already unlocked on its first connect and never reports those as checks. Ember Tree nodes are not judged from a baseline any more: each one is sent when you buy it, so a node bought before the mod first looked at the save, or one the game unlocks for free, can no longer be missed.
 - **Starting skills:** gated standard skills in the Nexus shop and the in-run skill selector are untested.
 - **Starting relics:** the first relic select was checked in a real run and only offered starting relics. Relics sold in shops other than the first one rely on the same unlock check, but were not looked at in play.
-- **First shop:** the change that rolls the two scripted relic slots normally is new and was not yet checked in a real run. If Bone Plate or Tainted Conduit still show up in your first shop, please send `BepInEx/LogOutput.log`.
-- **Praxis Arena Trap:** the Slow Hands, Laser Hands and Skill Disabler effects were made to work in 1.6.4 and were tried in the Dark Forest only. Other worlds' rooms were not looked at, so an effect may still look wrong in a room layout that was not tried.
+- **First shop:** the two scripted relic slots are rolled normally, and that was not checked in a real run. If Bone Plate or Tainted Conduit still show up in your first shop, please send `BepInEx/LogOutput.log`.
+- **Praxis Arena Trap:** the Slow Hands, Laser Hands and Skill Disabler effects were tried in the Dark Forest only. Other worlds' rooms were not looked at, so an effect may still look wrong in a room layout that was not tried. The Skill Disabler is a beacon you kill, with no camera cutscene.
+- **Combined goals** (`any_praxis_and_architect`, `arch_praxis_and_architect_reborn`): the goal logic is tested, but defeating The Architect or The Architect Reborn has not yet been seen to complete one in a real run. If you beat both bosses and the goal does not complete, please send `BepInEx/LogOutput.log` (the `[Goal]` lines say what the game reported).
 - Co-op and online multiplayer are not tested.
 - Boss Rush and Daily Dungeon are not covered.
 - **DLC support has not been played through.** See [DLC support](#dlc-support) for exactly what was and was not checked.
-- Seeds from an older APWorld do not have the newer options. Generate a new seed after updating.
 
 ## Troubleshooting
 

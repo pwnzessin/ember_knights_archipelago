@@ -3235,6 +3235,275 @@ public class GoalPolicyTests
     }
 }
 
+public class CombinedGoalPolicyTests
+{
+    // A combined goal needs a Praxis fight and an Architect fight. Each fight only counts toward its own side, and the goal is
+    // complete when both sides are done, so winning one fight, or the same side twice, never finishes it.
+
+    private const string Any = GoalPolicy.AnyPraxisAndArchitect;
+    private const string Reborn = GoalPolicy.ArchPraxisAndArchitectReborn;
+
+    [Fact]
+    public void TheNamesMatchWhatTheApworldWritesAsSlotData()
+    {
+        Assert.Equal("any_praxis_and_architect", Any);
+        Assert.Equal("arch_praxis_and_architect_reborn", Reborn);
+        Assert.Equal("architect", GoalPolicy.Architect);
+        Assert.Equal("architect_reborn", GoalPolicy.ArchitectReborn);
+    }
+
+    [Fact]
+    public void TheArchitectEnemyIdsMatchTheCatalogBosses()
+    {
+        // The service decides which kill is an Architect fight by these two ids, so they must be the catalog's own.
+        var architect = GameCatalog.Data.DlcBossForEnemy(GoalPolicy.ArchitectEnemyId);
+        var reborn = GameCatalog.Data.DlcBossForEnemy(GoalPolicy.ArchitectRebornEnemyId);
+        Assert.NotNull(architect);
+        Assert.NotNull(reborn);
+        Assert.Equal("The Architect", architect!.Name);
+        Assert.Equal("The Architect Reborn", reborn!.Name);
+    }
+
+    [Theory]
+    [InlineData(149, "architect")]
+    [InlineData(161, "architect_reborn")]
+    [InlineData(128, null)] // Oukranos
+    [InlineData(120, null)] // Lady Inferna
+    [InlineData(129, null)] // The Kasumi Clan
+    [InlineData(130, null)] // Terrorbyte
+    [InlineData(1, null)]
+    [InlineData(0, null)]
+    [InlineData(-1, null)]
+    public void OnlyTheTwoArchitectKillsAreArchitectFights(int enemyId, string? expected)
+    {
+        Assert.Equal(expected, GoalPolicy.ArchitectFightFor(enemyId));
+    }
+
+    [Theory]
+    [InlineData("praxis", Any, true)]
+    [InlineData("arch_praxis", Any, true)]
+    [InlineData("arch_praxis", Reborn, true)]
+    [InlineData("praxis", Reborn, false)] // the Reborn goal needs Arch Praxis itself
+    [InlineData("architect", Any, false)] // an Architect fight is the other side
+    [InlineData("praxis", "praxis", false)] // single-boss goals have no sides
+    [InlineData("arch_praxis", "arch_praxis", false)]
+    [InlineData(null, Any, false)]
+    [InlineData("praxis", null, false)]
+    public void WhichFightsCountAsThePraxisSide(string? defeated, string? goal, bool counts)
+    {
+        Assert.Equal(counts, GoalPolicy.CountsAsPraxisSide(defeated, goal));
+    }
+
+    [Theory]
+    [InlineData("architect", Any, true)]
+    [InlineData("architect_reborn", Any, true)]
+    [InlineData("architect_reborn", Reborn, true)]
+    [InlineData("architect", Reborn, false)] // the Reborn goal needs The Architect Reborn itself
+    [InlineData("praxis", Any, false)] // a Praxis fight is the other side
+    [InlineData("architect", "praxis", false)] // single-boss goals have no sides
+    [InlineData(null, Any, false)]
+    [InlineData("architect", null, false)]
+    public void WhichFightsCountAsTheArchitectSide(string? defeated, string? goal, bool counts)
+    {
+        Assert.Equal(counts, GoalPolicy.CountsAsArchitectSide(defeated, goal));
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, false)]
+    public void ACombinedGoalNeedsBothSides(bool praxis, bool architect, bool expected)
+    {
+        Assert.Equal(expected, GoalPolicy.IsComplete(Any, praxis, architect));
+        Assert.Equal(expected, GoalPolicy.IsComplete(Reborn, praxis, architect));
+    }
+
+    [Theory]
+    [InlineData("praxis")]
+    [InlineData("arch_praxis")]
+    [InlineData("")]
+    [InlineData(null)]
+    [InlineData("nonsense")]
+    public void ASingleBossOrUnknownGoalIsNeverCompletedBySides(string? goal)
+    {
+        // Both sides done must not complete a goal that is not combined; those finish through Completes only.
+        Assert.False(GoalPolicy.IsComplete(goal, true, true));
+        Assert.False(GoalPolicy.IsCombined(goal));
+    }
+
+    [Fact]
+    public void OnlyTheTwoCombinedGoalsAreCombined()
+    {
+        Assert.True(GoalPolicy.IsCombined(Any));
+        Assert.True(GoalPolicy.IsCombined(Reborn));
+        Assert.False(GoalPolicy.IsCombined("praxis"));
+        Assert.False(GoalPolicy.IsCombined("arch_praxis"));
+    }
+
+    [Fact]
+    public void ACombinedGoalIsNeverCompletedByOneFightAlone()
+    {
+        // Completes is the single-boss rule. For a combined goal it must say no to every fight, so the old completion path in
+        // ReportFinalBoss can never finish a combined goal early.
+        foreach (var fight in new[] { "praxis", "arch_praxis", "architect", "architect_reborn" })
+        {
+            Assert.False(GoalPolicy.Completes(fight, Any), fight);
+            Assert.False(GoalPolicy.Completes(fight, Reborn), fight);
+        }
+    }
+
+    [Fact]
+    public void TheOldGoalsAreDecidedExactlyAsBefore()
+    {
+        Assert.True(GoalPolicy.Completes("praxis", "praxis"));
+        Assert.True(GoalPolicy.Completes("arch_praxis", "praxis"));
+        Assert.True(GoalPolicy.Completes("arch_praxis", "arch_praxis"));
+        Assert.False(GoalPolicy.Completes("praxis", "arch_praxis"));
+    }
+
+    [Theory]
+    [InlineData("praxis", "Praxis")]
+    [InlineData("arch_praxis", "Arch Praxis")]
+    [InlineData(Any, "Praxis + Architect")]
+    [InlineData(Reborn, "Arch Praxis + Architect Reborn")]
+    [InlineData("unknown", "Praxis")]
+    [InlineData(null, "Praxis")]
+    public void TheGoalIsNamedForTheScreen(string? goal, string expected)
+    {
+        Assert.Equal(expected, GoalPolicy.Describe(goal));
+    }
+
+    [Theory]
+    [InlineData(Any, false, false, "Praxis to go, Architect to go")]
+    [InlineData(Any, true, false, "Praxis done, Architect to go")]
+    [InlineData(Any, false, true, "Praxis to go, Architect done")]
+    [InlineData(Any, true, true, "Praxis done, Architect done")]
+    [InlineData(Reborn, true, false, "Arch Praxis done, Architect Reborn to go")]
+    [InlineData(Reborn, false, true, "Arch Praxis to go, Architect Reborn done")]
+    [InlineData("praxis", true, true, "")]
+    [InlineData(null, true, true, "")]
+    public void TheProgressTextSaysWhichFightIsLeft(string? goal, bool praxis, bool architect, string expected)
+    {
+        Assert.Equal(expected, GoalPolicy.Progress(goal, praxis, architect));
+    }
+
+    [Fact]
+    public void BothFightsInEitherOrderCompleteTheGoal()
+    {
+        foreach (var order in new[] { new[] { "praxis", "architect" }, new[] { "architect", "praxis" } })
+        {
+            bool praxisDone = false, architectDone = false;
+            foreach (var fight in order)
+            {
+                praxisDone |= GoalPolicy.CountsAsPraxisSide(fight, Any);
+                architectDone |= GoalPolicy.CountsAsArchitectSide(fight, Any);
+                var complete = GoalPolicy.IsComplete(Any, praxisDone, architectDone);
+                Assert.Equal(fight == order[1], complete);
+            }
+        }
+    }
+
+    [Fact]
+    public void WinningTheSameSideTwiceDoesNotFinishTheGoal()
+    {
+        bool praxisDone = false, architectDone = false;
+        foreach (var fight in new[] { "praxis", "arch_praxis", "praxis" })
+            praxisDone |= GoalPolicy.CountsAsPraxisSide(fight, Any);
+        foreach (var fight in new[] { "praxis", "arch_praxis" })
+            architectDone |= GoalPolicy.CountsAsArchitectSide(fight, Any);
+        Assert.True(praxisDone);
+        Assert.False(architectDone);
+        Assert.False(GoalPolicy.IsComplete(Any, praxisDone, architectDone));
+    }
+
+    [Fact]
+    public void TheRebornGoalIgnoresTheEasierFights()
+    {
+        // Praxis and The Architect are the easier versions; the Reborn goal wants only the harder ones.
+        bool praxisDone = false, architectDone = false;
+        foreach (var fight in new[] { "praxis", "architect" })
+        {
+            praxisDone |= GoalPolicy.CountsAsPraxisSide(fight, Reborn);
+            architectDone |= GoalPolicy.CountsAsArchitectSide(fight, Reborn);
+        }
+        Assert.False(praxisDone);
+        Assert.False(architectDone);
+    }
+}
+
+public class CombinedGoalStateTests : IDisposable
+{
+    private readonly string directory = Path.Combine(Path.GetTempPath(), "ek_goal_state_" + Guid.NewGuid().ToString("N"));
+    private SessionStateStore Store => new(directory);
+
+    public void Dispose()
+    {
+        if (Directory.Exists(directory))
+            Directory.Delete(directory, true);
+    }
+
+    [Fact]
+    public void ANewSessionHasNeitherSideDone()
+    {
+        var state = new SessionState();
+        Assert.False(state.PraxisSideDone);
+        Assert.False(state.ArchitectSideDone);
+        Assert.False(state.GoalPending);
+    }
+
+    [Fact]
+    public void WinningOneFightIsStillThereInALaterPlaySession()
+    {
+        // The two bosses are usually beaten in different runs and different sittings, so each side must be saved.
+        var first = Store.Load("seedA", 0, "oreo");
+        first.PraxisSideDone = true;
+        Store.Save(first);
+
+        var later = Store.Load("seedA", 0, "oreo");
+        Assert.True(later.PraxisSideDone);
+        Assert.False(later.ArchitectSideDone);
+
+        later.ArchitectSideDone = true;
+        Store.Save(later);
+        var last = Store.Load("seedA", 0, "oreo");
+        Assert.True(last.PraxisSideDone);
+        Assert.True(last.ArchitectSideDone);
+    }
+
+    [Fact]
+    public void TheSidesBelongToOneSessionAndNotToAnother()
+    {
+        var state = Store.Load("seedA", 0, "oreo");
+        state.PraxisSideDone = true;
+        state.ArchitectSideDone = true;
+        Store.Save(state);
+
+        var other = Store.Load("seedB", 0, "oreo");
+        Assert.False(other.PraxisSideDone);
+        Assert.False(other.ArchitectSideDone);
+    }
+
+    [Fact]
+    public void AStateFileFromBeforeTheSidesExistedLoadsWithBothFalse()
+    {
+        // A file saved by an older plugin has no PraxisSideDone or ArchitectSideDone; it must load as "not done", not fail.
+        // The file is parsed as JSON and the two properties are removed from the object, so it stays valid JSON.
+        var state = Store.Load("seedA", 0, "oreo");
+        state.GoalPending = true;
+        Store.Save(state);
+        var path = Directory.GetFiles(Path.Combine(directory, "state"), "*.json").Single();
+        var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        Assert.True(node.Remove("PraxisSideDone"));
+        Assert.True(node.Remove("ArchitectSideDone"));
+        File.WriteAllText(path, node.ToJsonString());
+
+        var loaded = Store.Load("seedA", 0, "oreo");
+        Assert.True(loaded.GoalPending);
+        Assert.False(loaded.PraxisSideDone);
+        Assert.False(loaded.ArchitectSideDone);
+    }
+}
 public class SessionStateStoreTests : IDisposable
 {
     private readonly string directory = Path.Combine(Path.GetTempPath(), "ek_state_test_" + Guid.NewGuid().ToString("N"));
@@ -3402,5 +3671,218 @@ public class SessionStateStoreTests : IDisposable
         store.Save(adopted);
 
         Assert.Equal(25, store.Load("seedA", 0, "oreo").NextItemIndex);
+    }
+}
+
+public class CoinLedgerTests
+{
+    [Fact]
+    public void CoinsAreTheReceivedTotalMinusWhatTheTreeHasSpent()
+    {
+        var ledger = new CoinLedger();
+        ledger.SetReceived(15);
+        ledger.SetSpent(4);
+        Assert.Equal(11, ledger.Available);
+    }
+
+    [Fact]
+    public void SpendingNeverGoesBelowZero()
+    {
+        var ledger = new CoinLedger();
+        ledger.SetReceived(3);
+        ledger.SetSpent(10);
+        Assert.Equal(0, ledger.Available);
+        ledger.SetReceived(-5);
+        Assert.Equal(0, ledger.Received);
+    }
+
+    [Fact]
+    public void OpeningTheTreeShowsCoinsAndKeepsTheRealEmberAside()
+    {
+        var ledger = new CoinLedger();
+        ledger.SetReceived(15);
+        var shown = ledger.EnterTree(realEmber: 240, realShardsSpent: 90);
+
+        Assert.Equal(15, shown);
+        Assert.True(ledger.TreeOpen);
+        Assert.Equal(240, ledger.StashedEmber);
+        Assert.Equal(90, ledger.StashedSpent);
+        Assert.Equal((240, 90), ledger.PendingRestore);
+    }
+
+    [Fact]
+    public void ClosingTheTreeReturnsTheRealEmberAndTheRealSpentTotalExactly()
+    {
+        var ledger = new CoinLedger();
+        ledger.SetReceived(15);
+        ledger.EnterTree(240, 90);
+
+        Assert.Equal((240, 90), ledger.LeaveTree());
+        Assert.False(ledger.TreeOpen);
+        Assert.Null(ledger.PendingRestore);
+    }
+
+    [Fact]
+    public void OpeningTwiceNeverOverwritesTheRealValuesWithWhatTheTreeSees()
+    {
+        // The second open sees the coin balance and a zeroed total in the save. If it stashed those, the real Ember and
+        // the real "Ember spent" total would be lost.
+        var ledger = new CoinLedger();
+        ledger.SetReceived(15);
+        ledger.EnterTree(240, 90);
+        ledger.EnterTree(15, 0);
+
+        Assert.Equal(240, ledger.StashedEmber);
+        Assert.Equal(90, ledger.StashedSpent);
+        Assert.Equal((240, 90), ledger.LeaveTree());
+    }
+
+    [Fact]
+    public void ClosingATreeThatWasNeverOpenedWritesNothing()
+    {
+        var ledger = new CoinLedger();
+        ledger.SetReceived(15);
+        Assert.Null(ledger.LeaveTree());
+        Assert.Null(ledger.PendingRestore);
+    }
+
+    [Fact]
+    public void ClosingTwiceReturnsTheValuesOnlyOnce()
+    {
+        var ledger = new CoinLedger();
+        ledger.EnterTree(80, 5);
+        Assert.Equal((80, 5), ledger.LeaveTree());
+        Assert.Null(ledger.LeaveTree());
+    }
+
+    [Fact]
+    public void APurchaseInsideTheTreeChargesTheCoinsAndLeavesTheEmberAlone()
+    {
+        var ledger = new CoinLedger();
+        ledger.SetReceived(15);
+        ledger.EnterTree(240, 90);
+
+        Assert.True(ledger.TrySpend(1, out var available));
+        Assert.Equal(14, available);
+        Assert.Equal(1, ledger.Spent);
+        Assert.Equal((240, 90), ledger.LeaveTree());
+    }
+
+    [Fact]
+    public void ManyPurchasesInOneTreeVisitStillReturnTheOriginalEmber()
+    {
+        var ledger = new CoinLedger();
+        ledger.SetReceived(17);
+        ledger.EnterTree(500, 1234);
+
+        for (var i = 0; i < 4; i++)
+            ledger.TrySpend(1, out _);
+
+        Assert.Equal(13, ledger.Available);
+        Assert.Equal((500, 1234), ledger.LeaveTree());
+    }
+
+    [Fact]
+    public void ASpendOutsideTheTreeIsARealEmberSpendAndTouchesNoCoins()
+    {
+        // The pre-run shop spends Ember through the same game call. It must never take coins.
+        var ledger = new CoinLedger();
+        ledger.SetReceived(15);
+
+        Assert.False(ledger.TrySpend(30, out var available));
+        Assert.Equal(15, available);
+        Assert.Equal(0, ledger.Spent);
+    }
+
+    [Fact]
+    public void ASpendCannotTakeMoreCoinsThanThereAre()
+    {
+        var ledger = new CoinLedger();
+        ledger.SetReceived(2);
+        ledger.EnterTree(0);
+
+        ledger.TrySpend(10, out var available);
+        Assert.Equal(0, available);
+        Assert.Equal(2, ledger.Spent);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-3)]
+    public void ANonPositiveSpendIsIgnored(int amount)
+    {
+        var ledger = new CoinLedger();
+        ledger.SetReceived(5);
+        ledger.EnterTree(10);
+        Assert.False(ledger.TrySpend(amount, out var available));
+        Assert.Equal(5, available);
+    }
+
+    [Fact]
+    public void NegativeRealValuesAreStoredAsZeroRatherThanWrittenBack()
+    {
+        var ledger = new CoinLedger();
+        ledger.EnterTree(-9, -4);
+        Assert.Equal((0, 0), ledger.LeaveTree());
+    }
+
+    [Fact]
+    public void ResetClearsAnOpenSwapSoNothingIsRestoredLater()
+    {
+        var ledger = new CoinLedger();
+        ledger.SetReceived(9);
+        ledger.SetSpent(2);
+        ledger.EnterTree(50, 7);
+        ledger.Reset();
+
+        Assert.Equal(0, ledger.Received);
+        Assert.Equal(0, ledger.Spent);
+        Assert.Equal(0, ledger.StashedSpent);
+        Assert.False(ledger.TreeOpen);
+        Assert.Null(ledger.PendingRestore);
+    }
+
+    [Theory]
+    [InlineData(false, 15, 0)]
+    [InlineData(false, 240, 0)]
+    public void AnUnmigratedSaveHasTheOldCoinCountClearedOnce(bool migrated, int ember, int expected)
+    {
+        Assert.Equal(expected, CoinLedger.MigratedEmber(migrated, ember));
+    }
+
+    [Fact]
+    public void AnUnmigratedSaveWithNoEmberHasNothingToChange()
+    {
+        Assert.Null(CoinLedger.MigratedEmber(alreadyMigrated: false, currentEmber: 0));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(15)]
+    [InlineData(5000)]
+    public void AMigratedSaveKeepsWhateverEmberThePlayerHas(int ember)
+    {
+        Assert.Null(CoinLedger.MigratedEmber(alreadyMigrated: true, currentEmber: ember));
+    }
+
+    [Fact]
+    public void TheStashAndMigrationFlagSurviveASaveAndLoad()
+    {
+        var state = new SessionState { Seed = "abc", EmberMigrated = true, EmberStash = 321, ShardsSpentStash = 77 };
+        var json = System.Text.Json.JsonSerializer.Serialize(state);
+        var back = System.Text.Json.JsonSerializer.Deserialize<SessionState>(json)!;
+
+        Assert.True(back.EmberMigrated);
+        Assert.Equal(321, back.EmberStash);
+        Assert.Equal(77, back.ShardsSpentStash);
+    }
+
+    [Fact]
+    public void AnOldStateFileHasNoStashAndIsNotMigrated()
+    {
+        var back = System.Text.Json.JsonSerializer.Deserialize<SessionState>("{\"Version\":1,\"Seed\":\"x\"}")!;
+        Assert.False(back.EmberMigrated);
+        Assert.Null(back.EmberStash);
+        Assert.Null(back.ShardsSpentStash);
     }
 }

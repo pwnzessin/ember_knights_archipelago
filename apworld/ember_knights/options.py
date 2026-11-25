@@ -4,15 +4,23 @@ from Options import Choice, DefaultOnToggle, PerGameCommonOptions, Range, Toggle
 
 
 class Goal(Choice):
-    """Select the final boss that completes this world.
+    """Select the final boss, or bosses, that complete this world.
 
     Praxis is completed by defeating Praxis, or Arch Praxis (the harder version, which is the only one the game offers at
     heat 15 or more). Arch Praxis is completed only by defeating Arch Praxis.
+
+    The two combined goals need the Wrath of the Architect DLC (turn on the Wrath of the Architect DLC option) and need you
+    to defeat both bosses before the world is complete. Any Praxis And Architect needs any version of Praxis (Praxis or Arch
+    Praxis) and any version of The Architect (The Architect or The Architect Reborn). Arch Praxis And Architect Reborn needs
+    Arch Praxis and The Architect Reborn specifically; it also needs Boss Variants on, because The Architect Reborn is one of
+    the boss variants, and the game only offers The Architect Reborn at high heat (25 or more).
     """
 
     display_name = "Goal"
     option_praxis = 0
     option_arch_praxis = 1
+    option_any_praxis_and_architect = 2
+    option_arch_praxis_and_architect_reborn = 3
     default = 0
 
 

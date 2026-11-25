@@ -33,6 +33,8 @@ public sealed class ArchipelagoBehaviour : MonoBehaviour
         // Disposes the body of a Boss Ambush miniboss or Skill Disabler beacon once it is dead. Does nothing unless one is
         // being tracked.
         GameActions.TickTrapBossWatch();
+        // The coin row under the game's Ember and Ash rows. Builds itself once the HUD exists; does nothing before that.
+        CoinHud.Tick();
         TickHudWindow();
         TickTitleLabel(plugin);
         if (Input.GetKeyDown(KeyCode.F6))
@@ -110,11 +112,11 @@ public sealed class ArchipelagoBehaviour : MonoBehaviour
         var service = plugin.Service;
         var statusHex = service.IsConnected ? "#3DD68C" : service.IsActive ? "#F2AB3B" : "#8A93A6";
         var statusWord = service.IsConnected ? "ONLINE" : service.IsActive ? "RECONNECT (F6)" : "OFFLINE (F6)";
-        var goalLabel = service.Goal == "arch_praxis" ? "Arch Praxis" : "Praxis";
+        var goalLabel = service.GoalLabel;
         var dlBadge = service.DeathLinkEnabled ? "  <color=#E06C75>DL</color>" : "";
         var queueBadge = service.PendingCheckCount > 0 ? $"  <color=#F2AB3B>Q:{service.PendingCheckCount}</color>" : "";
         return $"<b>AP</b> {plugin.SlotName.Value}  <color={statusHex}><b>{statusWord}</b></color>   " +
-               $"Heat <b>{service.ActiveHeat}</b>/{service.StartHeat}  Coins <b>{service.AvailableArchipelagoCoins}</b>/{service.ArchipelagoCoinsReceived}  {goalLabel}{dlBadge}{queueBadge}";
+               $"Heat <b>{service.ActiveHeat}</b>/{service.StartHeat}  {goalLabel}{dlBadge}{queueBadge}";
     }
 
     private void OnGUI()
@@ -146,7 +148,7 @@ public sealed class ArchipelagoBehaviour : MonoBehaviour
         var statusHex = service.IsConnected ? "#3DD68C" : service.IsActive ? "#F2AB3B" : "#8A93A6";
         var statusWord = service.IsConnected ? "● ONLINE" : service.IsActive ? "● RECONNECT (F6)" : "○ OFFLINE (F6)";
         var slot = plugin.SlotName.Value;
-        var goalLabel = service.Goal == "arch_praxis" ? "Arch Praxis" : "Praxis";
+        var goalLabel = service.GoalLabel;
         var dlBadge = service.DeathLinkEnabled ? "  ·  <color=#E06C75>DL</color>" : "";
         var queueBadge = service.PendingCheckCount > 0 ? $"  ·  <color=#F2AB3B>Q:{service.PendingCheckCount}</color>" : "";
 
@@ -157,7 +159,7 @@ public sealed class ArchipelagoBehaviour : MonoBehaviour
 
         GUI.Label(
             new Rect(x + 10f, y + 26f, width - 20f, 20f),
-            $"Heat <b>{service.ActiveHeat}</b>/{service.StartHeat}  ·  Coins <b>{service.AvailableArchipelagoCoins}</b>/{service.ArchipelagoCoinsReceived}  ·  {goalLabel}{dlBadge}{queueBadge}");
+            $"Heat <b>{service.ActiveHeat}</b>/{service.StartHeat}  ·  {goalLabel}{dlBadge}{queueBadge}");
 
         for (var i = 0; i < messages.Count; i++)
         {

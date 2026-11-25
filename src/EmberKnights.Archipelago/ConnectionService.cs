@@ -87,6 +87,21 @@ public sealed class ConnectionService
         }
     }
     public string Goal { get; private set; } = "praxis";
+
+    /// <summary>
+    /// The goal as shown on screen. A combined goal also says how far along it is, such as "Praxis + Architect (Praxis done,
+    /// Architect to go)", so a player can see which fight is left.
+    /// </summary>
+    public string GoalLabel
+    {
+        get
+        {
+            var name = GoalPolicy.Describe(Goal);
+            if (state is null || !GoalPolicy.IsCombined(Goal))
+                return name;
+            return $"{name} ({GoalPolicy.Progress(Goal, state.PraxisSideDone, state.ArchitectSideDone)})";
+        }
+    }
     public bool DeathLinkEnabled { get; private set; }
     public int StartHeat { get; private set; }
     public int MinimumHeat { get; private set; }
@@ -104,8 +119,15 @@ public sealed class ConnectionService
     public bool TrapEnemiesAnyWorld { get; private set; }
     public int ActiveHeat => HeatSolver.EffectiveHeat(StartHeat, MinimumHeat, HeatReductionPerItem, HeatReductionsReceived);
     public int StartingArchipelagoCoins { get; private set; } = 1;
-    public int ArchipelagoCoinsReceived { get; private set; }
-    public int AvailableArchipelagoCoins { get; private set; }
+
+    /// <summary>
+    /// The Archipelago Coin balance. It is its own number and never the game's Ember: the save's Ember is left to the game,
+    /// and the Ember Tree only sees the coins while its screen is open (see <see cref="CoinLedger"/>).
+    /// </summary>
+    public CoinLedger Coins { get; } = new();
+
+    public int ArchipelagoCoinsReceived => Coins.Received;
+    public int AvailableArchipelagoCoins => Coins.Available;
     public int ReceivedItemCount { get; private set; }
     public int PendingCheckCount => pendingChecks.Count;
 
@@ -191,14 +213,14 @@ public sealed class ConnectionService
         HeatReductionPerItem = 1;
         HeatReductionsReceived = 0;
         StartingArchipelagoCoins = 1;
-        ArchipelagoCoinsReceived = 0;
-        AvailableArchipelagoCoins = 0;
+        // A disconnect while the tree is open must give the player's Ember back before the coin state is dropped.
+        GameActions.RestoreEmberAfterTree(Coins);
+        Coins.Reset();
         ReceivedItemCount = 0;
         DeathLinkEnabled = false;
         GameActions.RestoreVanillaEmberTreeCosts();
         GameActions.RestoreVanillaFirstShop();
         GameActions.ClearPendingTrapSpawns();
-        CoinIconPatcher.Restore();
         StatusText = "Disconnected";
         LastMessage = "AP mode disabled; vanilla unlock behavior restored.";
     }
@@ -534,11 +556,24 @@ public sealed class ConnectionService
 
     public void CheckBoss(int enemyId)
     {
+        // An Architect kill is the one event a combined goal depends on and has not been seen in a real run, so it is always
+        // logged, before any condition below can hide it. Only these two enemy ids ever write this line.
+        if (GoalPolicy.ArchitectFightFor(enemyId) is { } architectFight)
+            ArchipelagoPlugin.LogSource.LogInfo(
+                $"[Goal] Kill event for {architectFight} (enemy {enemyId}); dlc={DlcActive} goal={Goal} " +
+                $"praxisSideDone={state?.PraxisSideDone} architectSideDone={state?.ArchitectSideDone}.");
+
         var encounter = GameCatalog.Data.BossForEnemy(enemyId);
         if (encounter is not null)
             CheckLocation(GameCatalog.Data.LocationForBoss(encounter));
         if (DlcActive && GameCatalog.Data.DlcBossForEnemy(enemyId) is { } dlcEncounter)
+        {
             CheckLocation(GameCatalog.Data.LocationForDlcBoss(dlcEncounter));
+            // The Architect is the DLC's final boss. Its kill is the same event as its check, so it also counts toward a
+            // combined goal. Only the two Architect enemy ids ever count; every other DLC boss is just a check.
+            if (GoalPolicy.ArchitectFightFor(enemyId) is { } fight)
+                ReportArchitectFight(fight);
+        }
     }
 
     public void ReportFinalBoss(string goal)
@@ -553,7 +588,59 @@ public sealed class ConnectionService
             state.GoalPending = true;
             SaveState();
             TrySendGoal();
+            return;
         }
+
+        // A combined goal needs a Praxis fight and an Architect fight, so this fight only counts toward its own side.
+        NoteCombinedGoalFight(goal);
+    }
+
+    /// <summary>
+    /// Reports that a fight on the Architect side of a combined goal was won. The game also calls the final boss hook for the
+    /// Architect fight, and the Architect's own kill is already a normal boss check, so this only records progress toward the goal.
+    /// </summary>
+    public void ReportArchitectFight(string fight)
+    {
+        NoteCombinedGoalFight(fight);
+    }
+
+    /// <summary>
+    /// Records a won fight on its side of a combined goal and completes the goal once both sides are done. Does nothing for a
+    /// single-boss goal, and ignores a fight that does not count for this seed's goal (for example The Architect when the goal
+    /// needs The Architect Reborn). The progress is saved, so the two fights can be won in different play sessions.
+    /// </summary>
+    private void NoteCombinedGoalFight(string fight)
+    {
+        if (state is null || !GoalPolicy.IsCombined(Goal))
+            return;
+
+        var changed = false;
+        if (GoalPolicy.CountsAsPraxisSide(fight, Goal) && !state.PraxisSideDone)
+        {
+            state.PraxisSideDone = true;
+            changed = true;
+        }
+        if (GoalPolicy.CountsAsArchitectSide(fight, Goal) && !state.ArchitectSideDone)
+        {
+            state.ArchitectSideDone = true;
+            changed = true;
+        }
+        if (!changed)
+        {
+            // Say why nothing moved: the fight does not count for this goal, or its side was already done.
+            var counts = GoalPolicy.CountsAsPraxisSide(fight, Goal) || GoalPolicy.CountsAsArchitectSide(fight, Goal);
+            ArchipelagoPlugin.LogSource.LogInfo(
+                $"[Goal] {fight} changed nothing for the {GoalPolicy.Describe(Goal)} goal: " +
+                $"{(counts ? "that side was already done" : "this fight does not count for that goal")}.");
+            return;
+        }
+
+        ArchipelagoPlugin.LogSource.LogInfo(
+            $"Goal progress ({GoalPolicy.Describe(Goal)}): {GoalPolicy.Progress(Goal, state.PraxisSideDone, state.ArchitectSideDone)}.");
+        if (GoalPolicy.IsComplete(Goal, state.PraxisSideDone, state.ArchitectSideDone))
+            state.GoalPending = true;
+        SaveState();
+        TrySendGoal();
     }
 
     public void CheckEmberTreeNode(int defId)
@@ -647,8 +734,46 @@ public sealed class ConnectionService
     {
         if (!IsActive)
             return;
-        if (GameActions.ApplyArchipelagoCoins(ArchipelagoCoinsReceived, out var available))
-            AvailableArchipelagoCoins = available;
+        GameActions.ApplyArchipelagoCoins(Coins);
+    }
+
+    /// <summary>The Ember Tree opened: show it the coin balance in place of the player's Ember.</summary>
+    public void ShowCoinsToEmberTree()
+    {
+        if (!IsActive)
+            return;
+        GameActions.EnterEmberTree(Coins, state, SaveState);
+        LogCoinSwap("tree opened");
+    }
+
+    /// <summary>The Ember Tree closed: give the player's Ember back.</summary>
+    public void ShowEmberAfterEmberTree()
+    {
+        var wasOpen = Coins.TreeOpen;
+        GameActions.LeaveEmberTree(Coins, state, SaveState);
+        LogCoinSwap("tree closed");
+        // The game redraws its top-left Ember number from the save while the tree is closing, which is before the real Ember
+        // is back, so the label can be left showing the coin balance. Redraw it now that the real value is restored.
+        if (wasOpen)
+            GameActions.RefreshHudCurrencies();
+    }
+
+    /// <summary>A purchase went through while the tree was open: charge the same amount to the coin ledger.</summary>
+    public void NoteCoinsSpentInEmberTree(int amount)
+    {
+        if (!Coins.TreeOpen)
+            return;
+        GameActions.NoteEmberTreeSpend(Coins, amount);
+    }
+
+    private void LogCoinSwap(string what)
+    {
+        if (!(plugin.RelicDiagnosticsEnabled?.Value ?? false))
+            return;
+        var slot = GameCode.Game?.LocalSaveSlot;
+        ArchipelagoPlugin.LogSource.LogInfo(
+            $"[Coins] {what}: coins received={Coins.Received} spent={Coins.Spent} available={Coins.Available} " +
+            $"numShards={slot?.numShards} stash={(Coins.TreeOpen ? Coins.StashedEmber.ToString() : "-")}");
     }
 
     public void EnforceWeapons()
@@ -699,12 +824,25 @@ public sealed class ConnectionService
             if (saveSlot is null)
                 return;
 
+            // The save's Ember is the game's own now. Two one-time repairs run before anything else touches it: a game
+            // stop while the tree showed coins leaves the real Ember only in the state file, and older builds wrote a
+            // coin count into the Ember field.
+            if (state is not null && !Coins.TreeOpen)
+            {
+                var repaired = GameActions.RecoverInterruptedTree(state);
+                var migrated = GameActions.MigrateEmber(state);
+                if (repaired)
+                    ArchipelagoPlugin.LogSource.LogInfo("[Coins] The game stopped while the Ember Tree was open; your Ember was put back.");
+                if (migrated)
+                    ArchipelagoPlugin.LogSource.LogInfo("[Coins] Cleared the coin count that an older build had written into your Ember.");
+                if (repaired || migrated || !state.EmberMigrated)
+                    SaveState();
+            }
+
             EnforceHeat();
             EnforceArchipelagoCoins();
             EnforceWeapons();
             FlushPendingFillers();
-            if (ArchipelagoPlugin.Instance.CoinIconEnabled.Value)
-                CoinIconPatcher.TryApply();
 
             // Ember Tree nodes are judged by purchase, not by "unlocked": the game gives Thick Skin and Slayer away
             // unlocked at level 0, so only a node with at least one paid level counts as bought.
@@ -927,7 +1065,7 @@ public sealed class ConnectionService
                 ReadSlotInt(success.SlotData, "starting_archipelago_coins", plugin.StartingArchipelagoCoins.Value),
                 1,
                 100);
-            ArchipelagoCoinsReceived = StartingArchipelagoCoins;
+            Coins.SetReceived(StartingArchipelagoCoins);
             startingWeapons.Clear();
             foreach (var weaponId in ReadStartingWeapons(success.SlotData, seed, plugin.ExtraStartingWeapons.Value))
                 startingWeapons.Add(weaponId);
@@ -1056,7 +1194,7 @@ public sealed class ConnectionService
                     coins += coinBundle.Amount;
             }
             HeatReductionsReceived = heatReductions;
-            ArchipelagoCoinsReceived = coins;
+            Coins.SetReceived(coins);
             EnforceHeat();
             EnforceArchipelagoCoins();
             EnforceWeapons();
@@ -1145,7 +1283,7 @@ public sealed class ConnectionService
             if (filler.Kind == "coin")
             {
                 EnforceArchipelagoCoins();
-                LastMessage = $"Received {filler.Name} ({AvailableArchipelagoCoins}/{ArchipelagoCoinsReceived} coins).";
+                LastMessage = $"Received {filler.Name}.";
                 ArchipelagoPlugin.LogSource.LogInfo(LastMessage);
                 return true;
             }
@@ -1326,7 +1464,7 @@ public sealed class ConnectionService
             session.SetGoalAchieved();
             state.GoalPending = false;
             SaveState();
-            LastMessage = $"Goal achieved: {(Goal == "arch_praxis" ? "Arch Praxis" : "Praxis")}.";
+            LastMessage = $"Goal achieved: {GoalPolicy.Describe(Goal)}.";
             ArchipelagoPlugin.LogSource.LogInfo(LastMessage);
         }
         catch (Exception exception)

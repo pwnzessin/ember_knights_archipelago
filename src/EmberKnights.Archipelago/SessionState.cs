@@ -68,6 +68,33 @@ public sealed class SessionState
     public List<long> PendingChecks { get; set; } = new();
     public List<long> PendingFillers { get; set; } = new();
     public bool GoalPending { get; set; }
+
+    /// <summary>
+    /// For a combined goal (a Praxis fight plus an Architect fight): the Praxis side has been won. Kept in the saved state so
+    /// that winning one fight in one play session and the other in a later one still completes the goal.
+    /// </summary>
+    public bool PraxisSideDone { get; set; }
+
+    /// <summary>For a combined goal: the Architect side has been won (see <see cref="PraxisSideDone"/>).</summary>
+    public bool ArchitectSideDone { get; set; }
+
+    /// <summary>
+    /// True once the save's Ember was cleared of the coin count that older builds wrote into it. Taken once per seed, so
+    /// Ember the player collects afterwards is never touched.
+    /// </summary>
+    public bool EmberMigrated { get; set; }
+
+    /// <summary>
+    /// The player's real Ember, written here while the Ember Tree screen shows coins in its place. Null when no swap is
+    /// in progress. If the game stops while the tree is open, the next connect writes this back, so the Ember is never lost.
+    /// </summary>
+    public int? EmberStash { get; set; }
+
+    /// <summary>
+    /// The save's "Ember spent" total, held with <see cref="EmberStash"/> for the same crash recovery. The game raises it on
+    /// every purchase, so it is kept at zero while the tree shows coins.
+    /// </summary>
+    public int? ShardsSpentStash { get; set; }
 }
 
 public sealed class SessionStateStore

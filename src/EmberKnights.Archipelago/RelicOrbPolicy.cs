@@ -266,9 +266,41 @@ internal static class GoalPolicy
     public const string Praxis = "praxis";
     public const string ArchPraxis = "arch_praxis";
 
+    /// <summary>The goal that needs any Praxis fight and any Architect fight.</summary>
+    public const string AnyPraxisAndArchitect = "any_praxis_and_architect";
+
+    /// <summary>The goal that needs Arch Praxis itself and The Architect Reborn itself.</summary>
+    public const string ArchPraxisAndArchitectReborn = "arch_praxis_and_architect_reborn";
+
+    /// <summary>The fights a combined goal can be made of. The first two are the Praxis side, the last two the Architect side.</summary>
+    public const string Architect = "architect";
+    public const string ArchitectReborn = "architect_reborn";
+
+    /// <summary>The enemy id of The Architect, as the game and the catalog name it.</summary>
+    public const int ArchitectEnemyId = 149;
+
+    /// <summary>The enemy id of The Architect Reborn, the harder version.</summary>
+    public const int ArchitectRebornEnemyId = 161;
+
     /// <summary>
-    /// Whether defeating the fight named by <paramref name="defeated"/> completes the seed's <paramref name="goal"/>. An unknown
-    /// goal or fight never completes anything, so a bad value cannot report a goal that was not reached.
+    /// Which Architect fight a killed enemy is, or null when it is neither. Only these two ids count toward a combined goal, so a
+    /// kill of any other boss or enemy can never advance it.
+    /// </summary>
+    public static string? ArchitectFightFor(int enemyId) => enemyId switch
+    {
+        ArchitectEnemyId => Architect,
+        ArchitectRebornEnemyId => ArchitectReborn,
+        _ => null,
+    };
+
+    /// <summary>True for a goal that needs two bosses, one from each side, before the world is complete.</summary>
+    public static bool IsCombined(string? goal) => goal is AnyPraxisAndArchitect or ArchPraxisAndArchitectReborn;
+
+    /// <summary>
+    /// Whether defeating the fight named by <paramref name="defeated"/> completes the seed's <paramref name="goal"/> on its own.
+    /// An unknown goal or fight never completes anything, so a bad value cannot report a goal that was not reached. A combined
+    /// goal is never completed by one fight, so this is false for every fight when the goal is combined; use
+    /// <see cref="IsComplete"/> for those.
     /// </summary>
     public static bool Completes(string? defeated, string? goal) => (defeated, goal) switch
     {
@@ -278,6 +310,59 @@ internal static class GoalPolicy
         (ArchPraxis, Praxis) => true,
         _ => false,
     };
+
+    /// <summary>
+    /// Whether a defeated fight counts toward the Praxis side of the goal. The Any goal takes Praxis or Arch Praxis; the Reborn
+    /// goal takes only Arch Praxis. A single-boss goal has no sides.
+    /// </summary>
+    public static bool CountsAsPraxisSide(string? defeated, string? goal) => (defeated, goal) switch
+    {
+        (Praxis, AnyPraxisAndArchitect) => true,
+        (ArchPraxis, AnyPraxisAndArchitect) => true,
+        (ArchPraxis, ArchPraxisAndArchitectReborn) => true,
+        _ => false,
+    };
+
+    /// <summary>
+    /// Whether a defeated fight counts toward the Architect side of the goal. The Any goal takes The Architect or The Architect
+    /// Reborn; the Reborn goal takes only The Architect Reborn.
+    /// </summary>
+    public static bool CountsAsArchitectSide(string? defeated, string? goal) => (defeated, goal) switch
+    {
+        (Architect, AnyPraxisAndArchitect) => true,
+        (ArchitectReborn, AnyPraxisAndArchitect) => true,
+        (ArchitectReborn, ArchPraxisAndArchitectReborn) => true,
+        _ => false,
+    };
+
+    /// <summary>
+    /// Whether a combined goal is complete: both sides are done. Always false for a single-boss goal, so the two kinds of goal
+    /// can never be mixed up.
+    /// </summary>
+    public static bool IsComplete(string? goal, bool praxisSideDone, bool architectSideDone) =>
+        IsCombined(goal) && praxisSideDone && architectSideDone;
+
+    /// <summary>A short name for the log and the on-screen label.</summary>
+    public static string Describe(string? goal) => goal switch
+    {
+        ArchPraxis => "Arch Praxis",
+        AnyPraxisAndArchitect => "Praxis + Architect",
+        ArchPraxisAndArchitectReborn => "Arch Praxis + Architect Reborn",
+        _ => "Praxis",
+    };
+
+    /// <summary>
+    /// The progress of a combined goal as text for the screen, such as "Praxis done, Architect to go". Empty for a single-boss
+    /// goal.
+    /// </summary>
+    public static string Progress(string? goal, bool praxisSideDone, bool architectSideDone)
+    {
+        if (!IsCombined(goal))
+            return "";
+        var praxis = goal == ArchPraxisAndArchitectReborn ? "Arch Praxis" : "Praxis";
+        var architect = goal == ArchPraxisAndArchitectReborn ? "Architect Reborn" : "Architect";
+        return $"{praxis} {(praxisSideDone ? "done" : "to go")}, {architect} {(architectSideDone ? "done" : "to go")}";
+    }
 }
 
 /// <summary>

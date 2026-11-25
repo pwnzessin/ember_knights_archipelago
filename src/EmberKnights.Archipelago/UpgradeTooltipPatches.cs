@@ -121,12 +121,19 @@ internal static class EmberTreeNewTooltipPatch
 internal static class WeaponModTooltipPatch
 {
     [HarmonyPostfix]
-    private static void Postfix(GameCode.UIWeaponInfoMods __instance)
+    private static void Postfix(GameCode.UIWeaponInfoMods __instance, int Index)
     {
         try
         {
-            var slot = __instance.CurrentModSlot;
-            if (slot is null || __instance.IsUltimateSlotSelected)
+            if (__instance.IsUltimateSlotSelected)
+                return;
+
+            // The slot that was just selected is the one named by Index. CurrentModSlot is not reliable here: the game can
+            // select a slot by index without it being the current slot yet, and then CurrentModSlot still points at the
+            // previous selection, which showed the first perk's check for every perk.
+            var slots = __instance.Refs?.ModSlots;
+            var slot = slots is not null && Index >= 0 && Index < slots.Count ? slots[Index] : null;
+            if (slot is null || slot.IsUltimate)
                 return;
             UpgradeTooltipText.ForWeaponMod(__instance.Refs?.ModDesc, slot.ModDefId);
         }

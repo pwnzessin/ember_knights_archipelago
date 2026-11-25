@@ -407,6 +407,10 @@ internal static class FinalBossPatch
         try
         {
             var service = ArchipelagoPlugin.Instance.Service;
+            // Whether the game calls this for the Architect fight is not known, so every call is written down once.
+            ArchipelagoPlugin.LogSource.LogInfo(
+                $"[Goal] PraxisDefeatedGameOver: IsTrueEnding={IsTrueEnding} IsArchitectFight={IsArchitectFight} " +
+                $"active={service.IsActive} goal={service.Goal}.");
             if (!service.IsActive || IsArchitectFight)
                 return;
             service.ReportFinalBoss(IsTrueEnding ? "arch_praxis" : "praxis");
@@ -654,39 +658,149 @@ internal static class WeaponModsUnlockedPatch
     }
 }
 
-[HarmonyPatch(typeof(GameCode.SavedPlayerSlot), nameof(GameCode.SavedPlayerSlot.AddShards))]
-internal static class BlockVanillaEmberShardsPatch
+// Ember found in runs is the game's own and is no longer blocked: Archipelago Coins are a separate balance. The Ember Tree
+// screen is the one place that needs coins, so it is wrapped below. Opening it shows the tree the coin balance in place of
+// Ember, a purchase charges the coin ledger, and closing it puts the real Ember back.
+
+internal static class EmberTreeCoins
+{
+    public static void Open()
+    {
+        var service = ArchipelagoPlugin.Instance?.Service;
+        if (service is null || !service.IsActive)
+            return;
+        service.EnforceArchipelagoCoins();
+        service.ShowCoinsToEmberTree();
+    }
+
+    public static void Close()
+    {
+        var service = ArchipelagoPlugin.Instance?.Service;
+        if (service is null)
+            return;
+        service.ShowEmberAfterEmberTree();
+    }
+
+    /// <summary>The tree screen has shut down: make sure the HUD shows the real Ember, not the coin balance.</summary>
+    public static void AfterShutdown()
+    {
+        var service = ArchipelagoPlugin.Instance?.Service;
+        if (service is null || !service.IsActive || service.Coins.TreeOpen)
+            return;
+        GameActions.RefreshHudCurrencies();
+    }
+}
+
+[HarmonyPatch(typeof(GameCode.UIEmberTreeNew), nameof(GameCode.UIEmberTreeNew.BeginOpenTransition))]
+internal static class EmberTreeNewOpenCoinsPatch
 {
     [HarmonyPrefix]
-    private static bool Prefix()
+    private static void Prefix()
+    {
+        try { EmberTreeCoins.Open(); }
+        catch (Exception exception) { PatchSafety.Report("UIEmberTreeNew.BeginOpenTransition", exception); }
+    }
+}
+
+[HarmonyPatch(typeof(GameCode.UIEmberTreeNew), nameof(GameCode.UIEmberTreeNew.BeginCloseTransition))]
+internal static class EmberTreeNewCloseCoinsPatch
+{
+    [HarmonyPrefix]
+    private static void Prefix()
+    {
+        try { EmberTreeCoins.Close(); }
+        catch (Exception exception) { PatchSafety.Report("UIEmberTreeNew.BeginCloseTransition", exception); }
+    }
+}
+
+[HarmonyPatch(typeof(GameCode.UIEmberTree), nameof(GameCode.UIEmberTree.BeginOpenTransition))]
+internal static class EmberTreeOpenCoinsPatch
+{
+    [HarmonyPrefix]
+    private static void Prefix()
+    {
+        try { EmberTreeCoins.Open(); }
+        catch (Exception exception) { PatchSafety.Report("UIEmberTree.BeginOpenTransition", exception); }
+    }
+}
+
+[HarmonyPatch(typeof(GameCode.UIEmberTree), nameof(GameCode.UIEmberTree.BeginCloseTransition))]
+internal static class EmberTreeCloseCoinsPatch
+{
+    [HarmonyPrefix]
+    private static void Prefix()
+    {
+        try { EmberTreeCoins.Close(); }
+        catch (Exception exception) { PatchSafety.Report("UIEmberTree.BeginCloseTransition", exception); }
+    }
+}
+
+// The tree rewrites its cost labels at moments that cannot be seen from outside, so the coin icon is applied every frame the
+// tree is up. It does work only when a label still holds the Ember tag, and only while coins are what the tree is paying in.
+[HarmonyPatch(typeof(GameCode.UIEmberTreeNew), nameof(GameCode.UIEmberTreeNew.Tick))]
+internal static class EmberTreeNewCoinIconPatch
+{
+    [HarmonyPostfix]
+    private static void Postfix(GameCode.UIEmberTreeNew __instance)
     {
         try
         {
-            var service = ArchipelagoPlugin.Instance.Service;
-            if (!service.IsActive)
-                return true;
-            service.EnforceArchipelagoCoins();
-            return false;
+            var service = ArchipelagoPlugin.Instance?.Service;
+            if (service is { IsActive: true } && service.Coins.TreeOpen)
+                TreeCoinIcon.Tick(__instance);
         }
         catch (Exception exception)
         {
-            PatchSafety.Report("AddShards", exception);
-            return true;
+            PatchSafety.Report("UIEmberTreeNew.Tick (coin icon)", exception);
         }
     }
 }
 
-[HarmonyPatch(typeof(GameCode.SavedPlayerSlot), nameof(GameCode.SavedPlayerSlot.SpendShards))]
-internal static class SyncArchipelagoCoinsOnSpendPatch
+// The tree screen finishes closing after BeginCloseTransition returns. The game may redraw its top-left Ember number from the
+// save at that point, so redraw once more when the screen shuts down, by which time the real Ember is back in the save.
+[HarmonyPatch(typeof(GameCode.UIEmberTreeNew), nameof(GameCode.UIEmberTreeNew.OnShutdown))]
+internal static class EmberTreeNewShutdownCoinsPatch
+{
+    [HarmonyPostfix]
+    private static void Postfix(GameCode.UIEmberTreeNew __instance)
+    {
+        try
+        {
+            // The Ember tag goes back only now, once the screen is gone. Doing it when the close began showed the old
+            // icon for the whole fade-out.
+            TreeCoinIcon.Restore(__instance);
+            EmberTreeCoins.AfterShutdown();
+        }
+        catch (Exception exception) { PatchSafety.Report("UIEmberTreeNew.OnShutdown", exception); }
+    }
+}
+
+[HarmonyPatch(typeof(GameCode.UIEmberTree), nameof(GameCode.UIEmberTree.OnShutdown))]
+internal static class EmberTreeShutdownCoinsPatch
 {
     [HarmonyPostfix]
     private static void Postfix()
     {
+        try { EmberTreeCoins.AfterShutdown(); }
+        catch (Exception exception) { PatchSafety.Report("UIEmberTree.OnShutdown", exception); }
+    }
+}
+/// <summary>
+/// While the Ember Tree is open the game charges a purchase through <c>SpendShards</c>. The tree has already seen the coin
+/// balance as its Ember, so the same amount comes off the coin ledger. Outside the tree a <c>SpendShards</c> is a real Ember
+/// spend (the pre-run shop) and is left entirely to the game.
+/// </summary>
+[HarmonyPatch(typeof(GameCode.SavedPlayerSlot), nameof(GameCode.SavedPlayerSlot.SpendShards))]
+internal static class EmberTreeSpendCoinsPatch
+{
+    [HarmonyPostfix]
+    private static void Postfix(int Amount)
+    {
         try
         {
-            var service = ArchipelagoPlugin.Instance.Service;
-            if (service.IsActive)
-                service.EnforceArchipelagoCoins();
+            var service = ArchipelagoPlugin.Instance?.Service;
+            if (service is not null && service.IsActive)
+                service.NoteCoinsSpentInEmberTree(Amount);
         }
         catch (Exception exception)
         {

@@ -415,6 +415,206 @@ class TestArchPraxisGoalWorld(EmberKnightsTestBase):
     def test_the_goal_is_unchanged(self) -> None:
         self.assertEqual("arch_praxis", self.world.fill_slot_data()["goal"])
 
+
+class TestCombinedGoalRules(unittest.TestCase):
+    """The pure rules for the two goals that need both a Praxis fight and an Architect fight."""
+
+    def test_the_two_new_goals_exist_and_the_old_values_did_not_move(self) -> None:
+        from ..options import Goal
+
+        self.assertEqual(0, Goal.option_praxis)
+        self.assertEqual(1, Goal.option_arch_praxis)
+        self.assertEqual(2, Goal.option_any_praxis_and_architect)
+        self.assertEqual(3, Goal.option_arch_praxis_and_architect_reborn)
+        self.assertEqual(Goal.option_praxis, Goal.default)
+
+    def test_every_goal_has_a_distinct_slot_name(self) -> None:
+        from .. import GOAL_SLOT_NAMES
+        from ..options import Goal
+
+        self.assertEqual(
+            {
+                Goal.option_praxis: "praxis",
+                Goal.option_arch_praxis: "arch_praxis",
+                Goal.option_any_praxis_and_architect: "any_praxis_and_architect",
+                Goal.option_arch_praxis_and_architect_reborn: "arch_praxis_and_architect_reborn",
+            },
+            GOAL_SLOT_NAMES,
+        )
+        self.assertEqual(len(GOAL_SLOT_NAMES), len(set(GOAL_SLOT_NAMES.values())))
+
+    def test_the_old_goals_never_need_the_dlc(self) -> None:
+        from .. import goal_dlc_error
+        from ..options import Goal
+
+        for goal in (Goal.option_praxis, Goal.option_arch_praxis):
+            for dlc in (False, True):
+                for variants in (False, True):
+                    self.assertIsNone(goal_dlc_error(goal, dlc, variants))
+
+    def test_a_combined_goal_without_the_dlc_is_refused_with_a_clear_reason(self) -> None:
+        from .. import goal_dlc_error
+        from ..options import Goal
+
+        for goal in (Goal.option_any_praxis_and_architect, Goal.option_arch_praxis_and_architect_reborn):
+            text = goal_dlc_error(goal, False, True)
+            self.assertIsNotNone(text)
+            self.assertIn("dlc: true", text)
+            self.assertIn("Architect", text)
+
+    def test_a_combined_goal_with_the_dlc_is_allowed(self) -> None:
+        from .. import goal_dlc_error
+        from ..options import Goal
+
+        self.assertIsNone(goal_dlc_error(Goal.option_any_praxis_and_architect, True, True))
+        self.assertIsNone(goal_dlc_error(Goal.option_any_praxis_and_architect, True, False))
+        self.assertIsNone(goal_dlc_error(Goal.option_arch_praxis_and_architect_reborn, True, True))
+
+    def test_the_reborn_goal_needs_boss_variants_because_the_reborn_is_a_variant(self) -> None:
+        from .. import goal_dlc_error
+        from ..options import Goal
+
+        text = goal_dlc_error(Goal.option_arch_praxis_and_architect_reborn, True, False)
+        self.assertIsNotNone(text)
+        self.assertIn("Boss Variants", text)
+
+    def test_the_any_architect_goal_does_not_need_boss_variants(self) -> None:
+        from .. import goal_dlc_error
+        from ..options import Goal
+
+        self.assertIsNone(goal_dlc_error(Goal.option_any_praxis_and_architect, True, False))
+
+    def test_only_the_reborn_goal_warns_about_heat(self) -> None:
+        from .. import architect_reborn_goal_note
+        from ..options import Goal
+
+        for goal in (Goal.option_praxis, Goal.option_arch_praxis, Goal.option_any_praxis_and_architect):
+            self.assertIsNone(architect_reborn_goal_note(goal, 0, 0))
+        self.assertIsNotNone(architect_reborn_goal_note(Goal.option_arch_praxis_and_architect_reborn, 15, 25))
+
+    def test_the_reborn_heat_threshold_is_exactly_twenty_five(self) -> None:
+        from .. import ARCHITECT_REBORN_HEAT, architect_reborn_goal_note
+        from ..options import Goal
+
+        goal = Goal.option_arch_praxis_and_architect_reborn
+        self.assertEqual(25, ARCHITECT_REBORN_HEAT)
+        self.assertIsNotNone(architect_reborn_goal_note(goal, 24, 55))
+        self.assertIsNotNone(architect_reborn_goal_note(goal, 55, 24))
+        self.assertIsNone(architect_reborn_goal_note(goal, 25, 25))
+        self.assertIsNone(architect_reborn_goal_note(goal, 40, 55))
+
+    def test_the_reborn_note_names_the_real_numbers(self) -> None:
+        from .. import architect_reborn_goal_note
+        from ..options import Goal
+
+        text = architect_reborn_goal_note(Goal.option_arch_praxis_and_architect_reborn, 15, 20)
+        self.assertIn("Minimum Heat 15", text)
+        self.assertIn("Start Heat 20", text)
+        self.assertIn("lowest heat this seed can ever have is 15", text)
+
+
+class TestAnyPraxisAndArchitectWorld(EmberKnightsTestBase):
+    options = {"goal": "any_praxis_and_architect", "dlc": True, "minimum_heat": 25, "start_heat": 25}
+
+    def test_slot_data_names_the_goal(self) -> None:
+        self.assertEqual("any_praxis_and_architect", self.world.fill_slot_data()["goal"])
+
+    def test_the_world_is_complete_only_when_both_fights_are_won(self) -> None:
+        # Every item and every clear is not enough: the completion rule asks for the two defeat events as well.
+        state = self.multiworld.get_all_state(False)
+        self.assertTrue(self.multiworld.can_beat_game(state))
+
+        def completes(have_praxis: bool, have_architect: bool) -> bool:
+            probe = state.copy()
+            probe.prog_items[self.player]["Praxis Defeated"] = 1 if have_praxis else 0
+            probe.prog_items[self.player]["Architect Defeated"] = 1 if have_architect else 0
+            return self.multiworld.completion_condition[self.player](probe)
+
+        self.assertTrue(completes(True, True))
+        self.assertFalse(completes(True, False), "Praxis alone must not finish a combined goal")
+        self.assertFalse(completes(False, True), "The Architect alone must not finish a combined goal")
+        self.assertFalse(completes(False, False))
+
+    def test_each_fight_has_its_own_event_in_the_right_region(self) -> None:
+        events = {location.name: location.parent_region.name for location in self.multiworld.get_locations(self.player) if location.address is None}
+        self.assertEqual("Netherra", events["Praxis Victory"])
+        self.assertEqual(CATALOG.dlc_regions[-1], events["The Architect Victory"])
+        self.assertNotIn("Arch Praxis Victory", events)
+
+    def test_the_architect_fight_is_not_reachable_before_its_world_chain(self) -> None:
+        state = CollectionState(self.multiworld)
+        region = self.multiworld.get_region(CATALOG.dlc_regions[-1], self.player)
+        self.assertFalse(region.can_reach(state))
+
+    def test_the_pool_still_fits(self) -> None:
+        self.assertEqual(len(regular_locations(self)), len(self.multiworld.itempool))
+
+
+class TestArchPraxisAndArchitectRebornWorld(EmberKnightsTestBase):
+    options = {"goal": "arch_praxis_and_architect_reborn", "dlc": True, "minimum_heat": 25, "start_heat": 25}
+
+    def test_slot_data_names_the_goal(self) -> None:
+        self.assertEqual("arch_praxis_and_architect_reborn", self.world.fill_slot_data()["goal"])
+
+    def test_the_world_is_complete_only_when_both_fights_are_won(self) -> None:
+        state = self.multiworld.get_all_state(False)
+        self.assertTrue(self.multiworld.can_beat_game(state))
+
+        def completes(have_praxis: bool, have_architect: bool) -> bool:
+            probe = state.copy()
+            probe.prog_items[self.player]["Praxis Defeated"] = 1 if have_praxis else 0
+            probe.prog_items[self.player]["Architect Defeated"] = 1 if have_architect else 0
+            return self.multiworld.completion_condition[self.player](probe)
+
+        self.assertTrue(completes(True, True))
+        self.assertFalse(completes(True, False))
+        self.assertFalse(completes(False, True))
+
+    def test_arch_praxis_is_the_praxis_side_and_the_reborn_is_the_architect_side(self) -> None:
+        events = {location.name: location.parent_region.name for location in self.multiworld.get_locations(self.player) if location.address is None}
+        self.assertEqual("Architect's Realm", events["Arch Praxis Victory"])
+        self.assertEqual(CATALOG.dlc_regions[-1], events["The Architect Reborn Victory"])
+        self.assertNotIn("Praxis Victory", events)
+        self.assertNotIn("The Architect Victory", events)
+
+    def test_the_reborn_check_exists_so_the_goal_is_reachable(self) -> None:
+        names = {location.name for location in regular_locations(self)}
+        self.assertIn("The Architect Reborn Defeated", names)
+
+
+class TestCombinedGoalWithoutTheDlcFailsToGenerate(unittest.TestCase):
+    """Generation itself must refuse, not just the helper: a seed nobody can win must never be produced."""
+
+    def test_generating_a_combined_goal_with_the_dlc_off_raises_an_option_error(self) -> None:
+        from Options import OptionError
+
+        for goal in ("any_praxis_and_architect", "arch_praxis_and_architect_reborn"):
+
+            class Probe(EmberKnightsTestBase):
+                options = {"goal": goal, "dlc": False}
+                run_default_tests = False
+
+                def runTest(self) -> None:  # pragma: no cover - the failure is raised in setUp
+                    pass
+
+            with self.assertRaises(OptionError) as context:
+                Probe().setUp()
+            self.assertIn("dlc: true", str(context.exception))
+
+    def test_the_reborn_goal_without_boss_variants_raises_an_option_error(self) -> None:
+        class Probe(EmberKnightsTestBase):
+            options = {"goal": "arch_praxis_and_architect_reborn", "dlc": True, "boss_variants": False}
+            run_default_tests = False
+
+            def runTest(self) -> None:  # pragma: no cover
+                pass
+
+        from Options import OptionError
+
+        with self.assertRaises(OptionError) as context:
+            Probe().setUp()
+        self.assertIn("Boss Variants", str(context.exception))
+
 class TestStarterFriendlyRelicsDefault(EmberKnightsTestBase):
     options = {}
 
