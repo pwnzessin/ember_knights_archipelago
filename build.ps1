@@ -36,29 +36,6 @@ foreach ($file in $clientFiles) {
     }
 }
 
-$python = Join-Path $PSScriptRoot "tools\python-ap\Scripts\python.exe"
-$archipelagoRoot = Join-Path $PSScriptRoot "tools\archipelago-0.6.8\Archipelago-0.6.8"
-$apworldPath = Join-Path $buildRoot "ember_knights.apworld"
-$env:SKIP_REQUIREMENTS_UPDATE = "true"
-$env:PYTHONDONTWRITEBYTECODE = "1"
-$env:PYTHONWARNINGS = "ignore"
-# Archipelago prints benign warnings (for example the optional _speedups notice) to stderr.
-# Windows PowerShell turns native stderr into errors under "Stop", so judge success by exit code only.
-$previousPreference = $ErrorActionPreference
-$ErrorActionPreference = "Continue"
-try {
-    & $python (Join-Path $PSScriptRoot "tools\package_apworld.py") $archipelagoRoot (Join-Path $PSScriptRoot "apworld\ember_knights") $apworldPath 2>&1 |
-        Where-Object { "$_" -match "^Packaged|Error|Traceback|must not" } |
-        ForEach-Object { Write-Host $_ }
-    $packagingExitCode = $LASTEXITCODE
-}
-finally {
-    $ErrorActionPreference = $previousPreference
-}
-if ($packagingExitCode -ne 0) {
-    throw "APWorld packaging failed (exit code $packagingExitCode)."
-}
-
 if ($Install) {
     $loaderMarker = Join-Path $projectRoot "winhttp.dll"
     if (-not (Test-Path -LiteralPath $loaderMarker)) {
@@ -73,4 +50,3 @@ if ($Install) {
 }
 
 Write-Host "Plugin package: $pluginOutput"
-Write-Host "APWorld: $apworldPath"

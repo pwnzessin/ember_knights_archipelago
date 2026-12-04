@@ -1034,6 +1034,9 @@ public static class GameActions
         }
     }
 
+    /// <summary>True when this entity is a miniboss the mod spawned itself, as opposed to one the game set up.</summary>
+    public static bool IsTrapSpawnedBoss(GameCode.XEntity? entity) => entity is not null && TrapBosses.Contains(entity.Pointer);
+
     public static bool TriggerBossAmbushTrap()
     {
         try

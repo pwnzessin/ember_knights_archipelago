@@ -3886,3 +3886,151 @@ public class CoinLedgerTests
         Assert.Null(back.ShardsSpentStash);
     }
 }
+public class TrapBossAttackPolicyTests
+{
+    [Fact]
+    public void TheGeodeBurrowIsRefusedForABossTheTrapSpawned()
+    {
+        Assert.True(TrapBossAttackPolicy.IsSuppressed(spawnedByTrap: true, attackIndex: TrapBossAttackPolicy.GeodeBurrowAttack));
+    }
+
+    [Fact]
+    public void TheGeodeBurrowIsLeftAloneInTheGamesOwnMinibossRoom()
+    {
+        Assert.False(TrapBossAttackPolicy.IsSuppressed(spawnedByTrap: false, attackIndex: TrapBossAttackPolicy.GeodeBurrowAttack));
+    }
+
+    [Fact]
+    public void TheGeodeSummonIsRefusedForABossTheTrapSpawned()
+    {
+        // The summon threw a NullReferenceException every time it started in a battle room.
+        Assert.True(TrapBossAttackPolicy.IsSuppressed(spawnedByTrap: true, attackIndex: TrapBossAttackPolicy.GeodeSummonAttack));
+    }
+
+    [Fact]
+    public void TheGeodeSummonIsLeftAloneInTheGamesOwnMinibossRoom()
+    {
+        Assert.False(TrapBossAttackPolicy.IsSuppressed(spawnedByTrap: false, attackIndex: TrapBossAttackPolicy.GeodeSummonAttack));
+    }
+
+    [Fact]
+    public void TheStandInAttackIsNeverOneThatIsRefused()
+    {
+        Assert.False(TrapBossAttackPolicy.IsSuppressed(spawnedByTrap: true, attackIndex: TrapBossAttackPolicy.GeodeMeleeAttack));
+        Assert.Equal(0, TrapBossAttackPolicy.GeodeMeleeAttack);
+        Assert.Equal(4, TrapBossAttackPolicy.GeodeSummonAttack);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(-1)]
+    [InlineData(5)]
+    public void EveryOtherAttackIsAllowedEvenForATrapBoss(int attack)
+    {
+        Assert.False(TrapBossAttackPolicy.IsSuppressed(spawnedByTrap: true, attackIndex: attack));
+    }
+
+    [Fact]
+    public void TheBurrowIsTheGeodesThirdAttack()
+    {
+        // The game's own constant BURROW_ATTACK is 3. If this ever changes, the patch would refuse the wrong attack.
+        Assert.Equal(3, TrapBossAttackPolicy.GeodeBurrowAttack);
+    }
+
+    [Fact]
+    public void ATrackerRemembersOnlyWhatTheTrapSpawnedAndForgetsOnDeath()
+    {
+        var tracker = new TrapBossTracker();
+        tracker.Track(new IntPtr(0x1000));
+
+        Assert.True(tracker.Contains(new IntPtr(0x1000)));
+        Assert.False(tracker.Contains(new IntPtr(0x2000)));
+        Assert.False(tracker.Contains(IntPtr.Zero));
+
+        Assert.True(tracker.TakeIfTracked(new IntPtr(0x1000)));
+        Assert.False(tracker.Contains(new IntPtr(0x1000)));
+    }
+}
+public class DeathLinkPolicyTests
+{
+    [Theory]
+    [InlineData("run_end", "run_end")]
+    [InlineData("RUN_END", "run_end")]
+    [InlineData("  run_end ", "run_end")]
+    [InlineData("1", "run_end")]
+    [InlineData("every_death", "every_death")]
+    [InlineData("0", "every_death")]
+    public void TheModeIsReadFromTheSlotValue(string raw, string expected)
+    {
+        Assert.Equal(expected, DeathLinkPolicy.ReadMode(raw));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("nonsense")]
+    [InlineData("2")]
+    public void ASeedWithoutTheOptionOrWithAnUnknownValueSendsOnEveryDeathAsItAlwaysDid(string? raw)
+    {
+        Assert.Equal(DeathLinkPolicy.EveryDeath, DeathLinkPolicy.ReadMode(raw));
+    }
+
+    [Fact]
+    public void EveryDeathModeSendsOnADeathAndNeverOnTheRunEnd()
+    {
+        Assert.True(DeathLinkPolicy.SendOnDeath(DeathLinkPolicy.EveryDeath));
+        Assert.False(DeathLinkPolicy.SendOnRunEnd(DeathLinkPolicy.EveryDeath, defeat: true));
+        Assert.False(DeathLinkPolicy.SendOnRunEnd(DeathLinkPolicy.EveryDeath, defeat: false));
+    }
+
+    [Fact]
+    public void RunEndModeIgnoresDeathsSoARevivedDeathSendsNothing()
+    {
+        Assert.False(DeathLinkPolicy.SendOnDeath(DeathLinkPolicy.RunEnd));
+    }
+
+    [Fact]
+    public void RunEndModeSendsOnlyWhenTheRunIsLost()
+    {
+        Assert.True(DeathLinkPolicy.SendOnRunEnd(DeathLinkPolicy.RunEnd, defeat: true));
+        Assert.False(DeathLinkPolicy.SendOnRunEnd(DeathLinkPolicy.RunEnd, defeat: false));
+    }
+
+    [Fact]
+    public void TheTwoModesNeverBothSendForTheSameEvent()
+    {
+        foreach (var mode in new[] { DeathLinkPolicy.EveryDeath, DeathLinkPolicy.RunEnd })
+        {
+            // A run that is lost ends with a death, so a mode that sends on the death must not also send at the end.
+            var both = DeathLinkPolicy.SendOnDeath(mode) && DeathLinkPolicy.SendOnRunEnd(mode, defeat: true);
+            Assert.False(both, $"mode {mode} would send twice for one lost run");
+        }
+    }
+}
+public class SharedCatalogSyncTests
+{
+    // The Archipelago world is its own repository (Ember_Knights_AP_world) and owns catalog.json. The plugin embeds a copy so
+    // this repository builds and tests alone. This is the SHA-256 of the world's copy at the release this plugin was made
+    // for. When the world's catalog changes, copy the new file here AND update this hash in the same commit, so a plugin
+    // can never ship with ids that disagree with the world it is paired with.
+    private const string WorldCatalogSha256 = "B09D22A2C66B8599932869E4E1D3832E6B28CA678EC45781FDDFF2648D2466FA";
+
+    [Fact]
+    public void TheEmbeddedCatalogIsTheOneTheWorldWasReleasedWith()
+    {
+        using var stream = typeof(GameCatalog).Assembly.GetManifestResourceStream("EmberKnights.Archipelago.catalog.json");
+        Assert.NotNull(stream);
+        using var memory = new System.IO.MemoryStream();
+        stream!.CopyTo(memory);
+        // Compare line-ending-insensitively, so a checkout with CRLF does not look like a different catalog.
+        var text = System.Text.Encoding.UTF8.GetString(memory.ToArray()).Replace("\r\n", "\n");
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+        Assert.True(
+            string.Equals(WorldCatalogSha256, hash, StringComparison.OrdinalIgnoreCase),
+            $"catalog.json differs from the world's copy. Expected {WorldCatalogSha256} but the embedded file is {hash}. " +
+            "Copy catalog.json from Ember_Knights_AP_world and update WorldCatalogSha256.");
+    }
+}

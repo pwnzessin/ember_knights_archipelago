@@ -28,6 +28,7 @@
     <Compile Include="..\..\src\EmberKnights.Archipelago\SessionState.cs" Link="SessionState.cs" />
     <Compile Include="..\..\src\EmberKnights.Archipelago\FocusFade.cs" Link="FocusFade.cs" />
     <Compile Include="..\..\src\EmberKnights.Archipelago\CoinLedger.cs" Link="CoinLedger.cs" />
-    <EmbeddedResource Include="..\..\apworld\ember_knights\catalog.json" LogicalName="EmberKnights.Archipelago.catalog.json" />
+    <Compile Include="..\..\src\EmberKnights.Archipelago\DeathLinkPolicy.cs" Link="DeathLinkPolicy.cs" />
+    <EmbeddedResource Include="..\..\src\EmberKnights.Archipelago\catalog.json" LogicalName="EmberKnights.Archipelago.catalog.json" />
   </ItemGroup>
 </Project>

@@ -5,11 +5,11 @@ An unofficial [Archipelago](https://archipelago.gg) multiworld integration for *
 | Part | What it is | Where it goes |
 | --- | --- | --- |
 | **Client plugin** (`EmberKnights.Archipelago-vX.Y.Z.zip`) | A BepInEx 6 (IL2CPP) plugin that connects the running game to an Archipelago server. | Your Ember Knights game folder. |
-| **APWorld** (`ember_knights.apworld`) | The Archipelago world: items, locations, logic and YAML options. | Your Archipelago installation, to generate seeds. |
+| **APWorld** (`ember_knights.apworld`, in its [own repository](https://github.com/pwnzessin/Ember_Knights_AP_world)) | The Archipelago world: items, locations, logic and YAML options. | Your Archipelago installation, to generate seeds. |
 
-Both are on the [Releases page](../../releases). The APWorld is released separately under tags named `apworld-vX.Y.Z`, because it does not change in every plugin release. Use the newest of each.
+The client plugin is on this repository's [Releases page](../../releases). The APWorld is in its own repository because Archipelago requires a world to live in a separate repository from the mod: get `ember_knights.apworld` from its [Releases page](https://github.com/pwnzessin/Ember_Knights_AP_world/releases). Both carry the same version number, and you should use the same version of each.
 
-> **Status: v1.6, experimental.** Single-player campaign. Co-op is not tested, and Boss Rush and Daily Dungeon are outside the tested scope. DLC support is new and was built from the game's own data but not yet played through (see [DLC support](#dlc-support)). See [Known issues](#known-issues).
+> **Status: v1.7, experimental.** Single-player campaign. Co-op is not tested, and Boss Rush and Daily Dungeon are outside the tested scope. DLC support is new and was built from the game's own data but not yet played through (see [DLC support](#dlc-support)). See [Known issues](#known-issues).
 
 > **AI disclosure:** this project was basically fully vibe-coded; I only reviewed and tested the results in the game and inside of Archipelago lobbies. It has only been playtested a few times. Expect bugs, and any reports about issues you find are greatly appreciated.
 
@@ -44,13 +44,13 @@ If the installer cannot find your game, run it from a Command Prompt with `Insta
 </details>
 ### 2. Install the APWorld
 
-1. Download `ember_knights.apworld` from the Releases page (the `apworld-vX.Y.Z` release).
+1. Download `ember_knights.apworld` from the [APWorld repository's Releases page](https://github.com/pwnzessin/Ember_Knights_AP_world/releases), the same version as the plugin.
 2. Put it in the `custom_worlds` folder of your Archipelago installation, or double-click it while the Archipelago Launcher is open. If you already have an older `ember_knights.apworld`, delete it first.
 3. Restart the Archipelago Launcher.
 
 ### 3. Generate a seed
 
-1. Write a YAML file with `game: Ember Knights` (see [YAML options](#yaml-options)). In the Launcher, **Options Creator** can build one for you.
+1. Write a YAML file with `game: Ember Knights` (see the APWorld's [YAML options](https://github.com/pwnzessin/Ember_Knights_AP_world#yaml-options)). In the Launcher, **Options Creator** can build one for you.
 2. Generate the multiworld and host it, or upload it to archipelago.gg.
 3. Note the **slot name** (the `name:` in your YAML), and the host and port of the room.
 
@@ -72,7 +72,7 @@ Close the game, run `Install.bat` from the newer zip, and replace `ember_knights
 
 - **Checks:** skill tablets, minibosses, bosses (with optional variants), Ember Tree upgrades, weapon mods (Ash upgrades), world-progress room milestones and relic orbs.
 - **Items:** skills, relics, weapons, Heat Reduction, Archipelago Coins, Ash and traps.
-- **Ember Tree:** upgrades cost Archipelago Coins, and normal run Ember does not feed the tree while connected.
+- **Ember Tree:** upgrades cost Archipelago Coins, a separate balance shown under Ash in the top-left, with its own coin icon. The Ember you collect in runs is untouched, so the pre-run shop works as normal. While the Ember Tree is open it shows your coins in place of Ember, and your real Ember is put back when you close it.
 - **Reverse Heat:** difficulty starts high and is lowered by Heat Reduction items (see the heat options below).
 - **Relic orbs:** the check is sent the moment you take the orb, whether you pick it up yourself or leave it on the ground and let the game pull it to you when you leave the room. You still hand the orb to Esper, and her reveal shows what that orb's location really holds. If it is one of your relics you see that relic. If it is anything else, the overlay names the item and the player it is for.
 - **Tooltips:** Ember Tree and Ash upgrades show an `AP:` line naming the item the check holds. On Ember Tree nodes it appears while the node can be bought, and stays after you buy it with a `(sent)` mark once its check has been sent.
@@ -80,36 +80,13 @@ Close the game, run `Install.bat` from the newer zip, and replace `ember_knights
 - **Starting relics:** the base game gives every new save 43 ordinary relics for free (Bone Plate, Meteor, Magic Tome and others), and the other 53 come from relic orbs. All of them form one pool (with the DLC, the ten DLC orb relics join it too). You start with a random number of them (see `starting_relics`), and every other relic is an item in the multiworld. The orb checks do not change, and the 43 formerly free relics add items only, no new locations. At least seven of your starting relics are always Common relics that need no category to appear, so the first relic selects have several relics to rotate through instead of repeating the same few. Seeds generated before this option existed keep those 43 relics unlocked.
 - **Short relic selects:** a relic select (the "pick one of three" screen) rolls each card as Common about 84% of the time and only offers relics you could have, so a player who owns few relics can get one or two cards. While connected, a select that comes out short is topped up to three with relics you own that passed every one of the game's own checks. A select the game already filled is never touched. Turn it off with `fill_short_relic_selectors`.
 - **First shop:** the first shop of a new save is scripted to always sell Bone Plate, Tainted Conduit and an Apple Pie. While connected, the two scripted relic slots are rolled normally from the relics you own instead. The free Apple Pie stays. Disconnecting (F7) restores the scripted shop.
-- **DeathLink and traps:** optional. Traps are Enemy Ambush, Boss Ambush and Praxis Arena. The enemies of an Enemy Ambush Trap appear spread out in a small grid, because nothing in the game collides and a stack on one spot would die to a single area attack. With `trap_enemies_any_world` on, each trapped enemy is drawn from every world your seed includes instead of copying the room's own enemies.
+- **DeathLink and traps:** optional. DeathLink can be sent on every death or only when a run is lost (`death_link_mode`, an option of the APWorld), which matters with the Ember Tree revive perk. Traps are Enemy Ambush, Boss Ambush and Praxis Arena. The enemies of an Enemy Ambush Trap appear spread out in a small grid, because nothing in the game collides and a stack on one spot would die to a single area attack. With `trap_enemies_any_world` on, each trapped enemy is drawn from every world your seed includes instead of copying the room's own enemies.
 - **Title screen:** a small line on the title screen says `Archipelago Mod <version>` and whether you are connected, and as which slot. It never shows the server address. Turn it off with `title_screen_label`.
 - **Overlay:** a status box shows connection state, heat and coins, with the latest Archipelago messages. See [HUD log window](#hud-log-window) for the optional in-game version.
 
 ## YAML options
 
-These go in your player YAML under `Ember Knights:`. Defaults are in brackets.
-
-| Option | Values | What it does |
-| --- | --- | --- |
-| `goal` | `praxis` [default], `arch_praxis`, `any_praxis_and_architect`, `arch_praxis_and_architect_reborn` | The boss, or bosses, that complete your world. Defeating Arch Praxis also completes a `praxis` goal, because at heat 15 or more the game only offers Arch Praxis. `arch_praxis` needs Arch Praxis itself. The two combined goals need the DLC (`dlc: true`) and need you to defeat **both** bosses, in either order and in different runs: `any_praxis_and_architect` takes Praxis or Arch Praxis plus The Architect or The Architect Reborn, and `arch_praxis_and_architect_reborn` needs Arch Praxis and The Architect Reborn specifically (it also needs `boss_variants` on, and the game only offers The Architect Reborn at heat 25 or more, which generation warns about). Generation stops with an error if a combined goal is chosen without the DLC. |
-| `dlc` | on / off [default] | Include the Wrath of the Architect DLC: its four altered worlds and the Architect level, their minibosses and bosses, ten skill tablets, nineteen Hyper Gloves and Ember Buster weapon mods, ten more relic orbs and room milestones as checks, with the new skills, weapons and relics as items. **You must own the DLC.** See [DLC support](#dlc-support). |
-| `boss_variants` | on [default] / off | Include checks for alternate minibosses and world bosses. |
-| `start_heat` | 0-55 [25] | Starting difficulty in the game's modifier points. |
-| `minimum_heat` | 0-55 [15] | Floor that Heat Reduction items cannot go below. 15 is required for the Arch Praxis fight. At heat 15 or more the normal Praxis fight never appears, so with the `praxis` goal the seed is finished by defeating Arch Praxis; generation logs a warning for that combination (the default options trigger it). Set it below 15 to be able to face the normal Praxis. |
-| `heat_reduction_per_item` | 1-15 [1] | Heat points each Heat Reduction item removes. |
-| `heat_mode` | `random_assortment` [default], `sequential`, `curated_heat_difficulty` | How the difficulty modifiers are chosen and reduced. `curated_heat_difficulty` sorts them into five tiers so low heat only ever holds the mildest modifiers. |
-| `heat_reroll` | `every_run` [default], `once` | Whether the random assortment is rolled again each run or once per seed. |
-| `starting_archipelago_coins` | 1-25 [1] | Coins you start with. At least 1, so the first Ember Tree node can be bought. |
-| `extra_starting_weapons` | 0-6 [1] | Random extra base-game weapons unlocked from the start, besides the Ember Blade. |
-| `starting_skills` | 3-17 [3] | How many skills you start with, picked at random from one pool of every skill (the 7 standard skills, the 10 tablet skills, and the 10 DLC tablet skills when `dlc` is on). Every other skill becomes an item. The tablets stay checks. **Replaces `starting_standard_skills`.** |
-| `starting_relics` | 10-43 [10] | How many relics you start with, picked at random from one pool of every relic (the 43 the base game gives away, the 53 orb relics, and the 10 DLC orb relics when `dlc` is on). Every other relic becomes an item. At least seven of them are always Common relics that need nothing else to appear. |
-| `ash_filler_amount` | 0-50 [5] | Ash each Ash item gives. Ash fills the filler slots. If this is 0 and `traps` is off, filler still falls back to Ash items. |
-| `traps` | on / off | Split the filler slots between Ash and trap items. |
-| `trap_enemies_any_world` | on / off [off] | Let the Enemy Ambush Trap draw its enemies from every world your seed includes (the five base worlds, plus the four altered worlds and the Architect level with `dlc` on), not only the world you are in. Bosses, minibosses, hatcheries and props are never drawn, and no DLC enemy is drawn without `dlc`. Only matters with `traps` on. |
-| `death_link` | on / off | Send and receive DeathLinks. |
-
-The seven standard skills are Inferno, Bomb, Missile, Chakram, Frost Wall, Furious Charge and Cloak and Dagger. A tablet skill that is not one of your starting skills is an item, and the tablet in the world is still a check either way.
-
-`starting_relics` turns the relics that are always free into items, so the number of items grows while the number of locations stays the same. The extra room comes from not placing 50 Gold, which is why filler is Ash (and traps if enabled). The lowest setting (10) puts the most relics into the multiworld.
+The YAML options belong to the APWorld, so they are documented in its repository: [YAML options](https://github.com/pwnzessin/Ember_Knights_AP_world#yaml-options). That includes `goal`, `dlc`, the heat options, the starting skills, relics, weapons and coins, `traps`, `death_link` and `death_link_mode`. A seed carries its options to the plugin, so you only set them in the YAML.
 
 ## Plugin config
 
@@ -122,13 +99,12 @@ The file is `BepInEx/config/com.emberknights.archipelago.cfg`. BepInEx creates i
 | `Connection` | `slot_name` | `Player1` | Your slot name from the YAML. |
 | `Connection` | `password` | empty | Room password, if any. |
 | `Connection` | `auto_connect` | `false` | Connect shortly after the game starts. |
-| `Gameplay` | `death_link` | `false` | DeathLink setting used only if the seed does not carry one. |
+| `Gameplay` | `death_link` | `false` | DeathLink setting used only if the seed does not carry one. The seed also decides when it is sent (`death_link_mode`); a seed without that key sends on every death. |
 | `Gameplay` | `starting_archipelago_coins` | `1` | Fallback used only if the seed does not carry one. |
 | `Gameplay` | `extra_starting_weapons` | `1` | Fallback used only if the seed does not list starting weapons. |
 | `Gameplay` | `heat_mode` | `random_assortment` | Fallback used only if the seed does not carry one. |
 | `Gameplay` | `heat_reroll` | `every_run` | Fallback used only if the seed does not carry one. |
 | `Gameplay` | `fill_short_relic_selectors` | `true` | Top a relic select that came out with fewer than three cards up to three, using relics you own that passed every game check. |
-| `Visuals` | `archipelago_coin_icon` | `true` | Replace the Ember icon with the Archipelago coin while connected. |
 | `Visuals` | `title_screen_label` | `true` | Show the `Archipelago Mod` line and connection state on the title screen. Never shows the server address. |
 | `Visuals` | `hud_log_window` | `false` | Experimental in-game log window (see below). |
 | `Visuals` | `hud_log_scale` | `0.7` | Size of that window, 0.4 to 1.5. |
@@ -139,36 +115,15 @@ The file is `BepInEx/config/com.emberknights.archipelago.cfg`. BepInEx creates i
 
 The `Gameplay` settings are fallbacks for seeds that do not carry the value. For a current seed the YAML decides, and these have no effect.
 
-The defaults in the table are the plugin's own. The installer starts a new config with a different on-screen look: `hud_log_window = true`, `hud_log_scale = 0.8`, `hud_log_hold_seconds = 10` and `hud_log_idle_opacity = 0.4` (the coin icon and title line are on either way). It writes a value only when that setting is missing from the config, so it never overwrites a setting you have changed. A manual install, which skips the installer, gets the plugin's own defaults.
+The defaults in the table are the plugin's own. The installer starts a new config with a different on-screen look: `hud_log_window = true`, `hud_log_scale = 0.8`, `hud_log_hold_seconds = 10` and `hud_log_idle_opacity = 0.4` (the title line is on either way). It writes a value only when that setting is missing from the config, so it never overwrites a setting you have changed. A manual install, which skips the installer, gets the plugin's own defaults.
 
 ## DLC support
 
-Set `dlc: true` in your YAML to include **Wrath of the Architect**. It is off by default. You must own the DLC.
+Set `dlc: true` in your YAML to include **Wrath of the Architect**. It is off by default, and you must own the DLC. What the DLC adds (checks, items, goals) and how the logic treats its worlds is described in the APWorld's [DLC support](https://github.com/pwnzessin/Ember_Knights_AP_world#dlc-support) section.
 
-With it on, the seed adds these checks:
+On the client side, the plugin reads the `dlc` slot value and then treats the DLC worlds (Mystic Forest, Inferno Bastille, Feudal Village, Utopic Labs and the Architect level) as run worlds: room milestones, the Boss Ambush Trap and the other traps work there as in the base game. A seed without `dlc` never touches the Hyper Gloves, the Ember Buster, DLC skills or DLC relics in your save.
 
-| Checks | Count |
-| --- | --- |
-| Minibosses (Geode, Fire Dancer, Daimyo Ghost, Fly Hatcher) | 4 |
-| Bosses (Oukranos, Lady Inferna, The Kasumi Clan, Terrorbyte, The Architect) and The Architect Reborn as a variant | 6 |
-| Skill tablets (two per DLC world and two in the Architect level) | 10 |
-| Weapon mods for the Hyper Gloves and Ember Buster (the always-unlocked Ember Buster 1-1 is not a check) | 19 |
-| Relic orbs (numbered Relic Orb 54 to 63, after the base orbs) | 10 |
-| Room milestones in the four altered worlds (rooms 1, 3, 5 and 7) and the Architect level (rooms 1 and 3) | 18 |
-
-and these items: the ten DLC skills, the Hyper Gloves and the Ember Buster, and the ten DLC orb relics. The Architect and The Architect Reborn are checks, and can also be part of the goal (see `goal`). With `boss_variants` off, The Architect Reborn is left out.
-
-**How the logic works:** the DLC worlds are an alternate path you choose when starting a run, so they form their own chain (Mystic Forest, Inferno Bastille, Feudal Village, Utopic Labs, then the Architect level). The first DLC world opens once Steadfast Citadel is cleared, because the game unlocks the DLC after Evee and Praxis in that world, and each later DLC world needs the previous one cleared. The base worlds keep their own chain. DLC weapon mods need the matching DLC weapon.
-
-**What was checked and what was not.** The DLC data (worlds, enemies, skills, weapons, mods and relics) was read from a running copy of the game that owns the DLC, so the ids and counts come from the game. Unit tests and real seed generation cover the world, and the client mod was started once with the new build. Not verified: playing through any DLC world with a DLC seed. In particular these are untested guesses:
-
-- the order of the DLC worlds (taken from the game's area numbers and an achievement guide),
-- which Architect fight drops which of the two Architect skill tablets (the two tablets are named after their skills),
-- the room milestone depths (copied from the base worlds' pattern),
-- that DLC orbs carry their own relic ids (211 to 220) when picked up, which the mod relies on to tell them from base orbs.
-
-A seed without `dlc` never touches the Hyper Gloves, the Ember Buster, DLC skills or DLC relics in your save.
-
+Playing through the DLC worlds with a DLC seed has not been verified end to end. See [Known issues](#known-issues).
 ## HUD log window
 
 Set `hud_log_window = true` to draw the Archipelago log on the game's own HUD instead of the plain box. It fades in when a message arrives and fades out a few seconds later. It is **experimental and off by default**.
@@ -188,7 +143,7 @@ Set `hud_log_window = true` to draw the Archipelago log on the game's own HUD in
 - **Combined goals** (`any_praxis_and_architect`, `arch_praxis_and_architect_reborn`): the goal logic is tested, but defeating The Architect or The Architect Reborn has not yet been seen to complete one in a real run. If you beat both bosses and the goal does not complete, please send `BepInEx/LogOutput.log` (the `[Goal]` lines say what the game reported).
 - Co-op and online multiplayer are not tested.
 - Boss Rush and Daily Dungeon are not covered.
-- **DLC support has not been played through.** See [DLC support](#dlc-support) for exactly what was and was not checked.
+- **DLC support has not been played through.** See [DLC support](#dlc-support) and the APWorld's [DLC section](https://github.com/pwnzessin/Ember_Knights_AP_world#dlc-support) for exactly what was and was not checked.
 
 ## Troubleshooting
 
@@ -208,21 +163,19 @@ This is for developers. Players only need the Releases page.
 | --- | --- |
 | `tools/bepinex/` | BepInEx 6 IL2CPP distribution |
 | `tools/interop/assemblies/` | Interop assemblies BepInEx generated from your own game install (`BepInEx/interop`) |
-| `tools/python-ap/` | A Python venv for Archipelago |
-| `tools/archipelago-0.6.8/Archipelago-0.6.8/` | Archipelago 0.6.8 source |
 | `tools/dotnet/` (optional) | A .NET SDK; otherwise a system `dotnet` is used |
 
 ```powershell
-.\build.ps1            # compile + package the plugin and .apworld into build/
+.\build.ps1            # compile + package the plugin into build/
 .\build.ps1 -Install   # also copy the plugin into the game folder
-.\test.ps1             # Archipelago world tests + packaged .apworld load test
 dotnet test tools\ClientTests   # pure-logic client unit tests
 ```
 
 `build.ps1 -Install` treats the **parent directory of this repository** as the game folder. To use `-Install`, clone the repo directly inside the game folder (for example `...\EmberKnights\ArchipelagoMod`), or edit `$projectRoot` in the script. Without `-Install`, the build only writes to `build/`.
 
-`apworld/ember_knights/catalog.json` is committed. It contains only IDs and display names (no descriptions or localized prose). The scripts that produced its progression sections read the game's asset files directly and are not included; to update it after a game patch, use `tools/RelicDump` (an in-game BepInEx dumper) and edit `catalog.json` by hand or with your own extraction.
+The Archipelago world has its own repository, [Ember_Knights_AP_world](https://github.com/pwnzessin/Ember_Knights_AP_world), with its own build and tests. This repository does not build the `.apworld`.
 
+`src/EmberKnights.Archipelago/catalog.json` is a **copy** of the world's `ember_knights/catalog.json`, embedded in the plugin so ids and names agree with the world. The world's repository owns the file. It contains only IDs and display names (no descriptions or localized prose). To change it, edit it in the world's repository first, copy it here, and update `WorldCatalogSha256` in `tools/ClientTests/Tests.cs` in the same commit: a test fails if the embedded file and the pinned hash disagree. The scripts that produced its progression sections read the game's asset files directly and are not included; to update it after a game patch, use `tools/RelicDump` (an in-game BepInEx dumper) and edit `catalog.json` by hand or with your own extraction.
 ### What this repository does not contain
 
 No game code, game assets, or data extracted from the game: no game binaries, no recovered or decompiled assemblies, no extracted ScriptableObject dumps or localization text, and no BepInEx or Archipelago distribution files. The plugin compiles against assemblies that BepInEx generates from **your own installed copy** of the game. The only artwork shipped is `Assets/archipelago_coin_32.png`, an Archipelago-style coin icon.
@@ -230,15 +183,14 @@ No game code, game assets, or data extracted from the game: no game binaries, no
 ### Layout
 
 ```
-apworld/ember_knights/        Archipelago world + tests
-src/EmberKnights.Archipelago/ BepInEx client plugin
+src/EmberKnights.Archipelago/ BepInEx client plugin (catalog.json in it is a copy of the world's)
 installer/                    Install.bat + PowerShell installer, uninstaller, packaging and installer tests
 tools/ClientTests/            xUnit tests for pure logic (no game needed)
 tools/RelicDump/              in-game relic definition dumper (needs the game)
 tools/HeatProbe/              in-game read-only difficulty snapshot (F9)
 tools/IntegrationHarness/     in-game integration test harness
-tools/*.py                    packaging / verification helpers
-build.ps1, test.ps1           build and test entry points
+tools/*.py                    catalog check helpers
+build.ps1                     build entry point
 ```
 
 ## License

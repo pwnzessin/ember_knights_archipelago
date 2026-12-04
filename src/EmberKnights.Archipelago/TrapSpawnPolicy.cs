@@ -156,6 +156,33 @@ internal sealed class TrapBossTracker
 }
 
 /// <summary>
+/// Attacks a trap-spawned miniboss must not use, because they break in an ordinary battle room.
+///
+/// The Geode Miniboss has two attacks that need data only a miniboss room sets up. The burrow digs into the ground and picks
+/// where to come back up, and the summon spawns minions from holes. In a battle room that data is missing, so the burrow
+/// throws on every tick and ends the run, and the summon throws a NullReferenceException each time it starts. Both are left
+/// out of the boss's choices when the mod spawned it. A Geode in its own miniboss room, which the game set up, is never
+/// touched. No game dependency.
+/// </summary>
+internal static class TrapBossAttackPolicy
+{
+    /// <summary>The Geode Miniboss's burrow attack. It is attack number 3 in the game's own attack list.</summary>
+    public const int GeodeBurrowAttack = 3;
+
+    /// <summary>The Geode Miniboss's summon attack, attack number 4 in the game's own attack list.</summary>
+    public const int GeodeSummonAttack = 4;
+
+    /// <summary>The Geode's melee attack, attack number 0. It needs no room data, so it is the safe stand-in.</summary>
+    public const int GeodeMeleeAttack = 0;
+
+    /// <summary>
+    /// True when the attack must be refused for this boss: the Geode's burrow or summon, and only for a boss the mod
+    /// spawned (<paramref name="spawnedByTrap"/>). Everything else is allowed.
+    /// </summary>
+    public static bool IsSuppressed(bool spawnedByTrap, int attackIndex) =>
+        spawnedByTrap && (attackIndex == GeodeBurrowAttack || attackIndex == GeodeSummonAttack);
+}
+/// <summary>
 /// Decides when a Praxis hand effect started by the trap must be stopped because the fight is over. No game dependency.
 ///
 /// The effect starts while the room is still spawning enemies. Its own code keeps spawning projectiles for as long as it is

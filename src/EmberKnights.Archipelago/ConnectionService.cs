@@ -103,6 +103,12 @@ public sealed class ConnectionService
         }
     }
     public bool DeathLinkEnabled { get; private set; }
+
+    /// <summary>
+    /// When a DeathLink is sent: on every death of the local player (the default, and what seeds without the option do) or only
+    /// when the run is lost. See <see cref="DeathLinkPolicy"/>.
+    /// </summary>
+    public string DeathLinkMode { get; private set; } = DeathLinkPolicy.EveryDeath;
     public int StartHeat { get; private set; }
     public int MinimumHeat { get; private set; }
     public int HeatReductionPerItem { get; private set; } = 1;
@@ -218,6 +224,8 @@ public sealed class ConnectionService
         Coins.Reset();
         ReceivedItemCount = 0;
         DeathLinkEnabled = false;
+        DeathLinkMode = DeathLinkPolicy.EveryDeath;
+        deathLinkReceivedThisRun = false;
         GameActions.RestoreVanillaEmberTreeCosts();
         GameActions.RestoreVanillaFirstShop();
         GameActions.ClearPendingTrapSpawns();
@@ -944,7 +952,38 @@ public sealed class ConnectionService
         }
     }
 
+    /// <summary>
+    /// The local player entered the dead state. This fires on every death, including one the player is revived from, so it
+    /// only sends in the every-death mode. In run-end mode the send waits for <see cref="NotifyRunEnded"/>.
+    /// </summary>
     public void NotifyLocalDeath()
+    {
+        if (!DeathLinkPolicy.SendOnDeath(DeathLinkMode))
+            return;
+        SendDeathLink(" died in Ember Knights.");
+    }
+
+    /// <summary>
+    /// A run ended. Sends the DeathLink in run-end mode when the run was lost. A run that ended because a DeathLink from another
+    /// player killed this one never sends one back, so two players cannot bounce a death between them.
+    /// </summary>
+    public void NotifyRunEnded(bool defeat)
+    {
+        var receivedThisRun = deathLinkReceivedThisRun;
+        deathLinkReceivedThisRun = false;
+        if (!DeathLinkPolicy.SendOnRunEnd(DeathLinkMode, defeat))
+            return;
+        if (receivedThisRun)
+        {
+            ArchipelagoPlugin.LogSource.LogInfo("[DeathLink] The run ended after a DeathLink from another player, so none is sent back.");
+            return;
+        }
+        SendDeathLink(" lost a run in Ember Knights.");
+    }
+
+    private bool deathLinkReceivedThisRun;
+
+    private void SendDeathLink(string cause)
     {
         var now = DateTime.UtcNow;
         if (!IsConnected || !IsActive || !DeathLinkEnabled || deathLinkService is null ||
@@ -954,7 +993,7 @@ public sealed class ConnectionService
         try
         {
             var slotName = plugin.SlotName.Value.Trim();
-            deathLinkService.SendDeathLink(new DeathLink(slotName, $"{slotName} died in Ember Knights."));
+            deathLinkService.SendDeathLink(new DeathLink(slotName, slotName + cause));
             lastDeathSentAt = now;
             LastMessage = "DeathLink sent.";
         }
@@ -1043,6 +1082,8 @@ public sealed class ConnectionService
                 ? Math.Clamp(ReadSlotInt(success.SlotData, "ash_filler_amount", 0), 0, 50)
                 : null;
             DeathLinkEnabled = ReadSlotBool(success.SlotData, "death_link", plugin.DeathLink.Value);
+            DeathLinkMode = DeathLinkPolicy.ReadMode(ReadSlotString(success.SlotData, "death_link_mode", DeathLinkPolicy.EveryDeath));
+            deathLinkReceivedThisRun = false;
             StartHeat = Math.Clamp(ReadSlotInt(success.SlotData, "start_heat", 0), 0, HeatSolver.MaxBaseHeat);
             MinimumHeat = Math.Clamp(ReadSlotInt(success.SlotData, "minimum_heat", 15), 0, HeatSolver.MaxBaseHeat);
             HeatReductionPerItem = Math.Max(1, ReadSlotInt(success.SlotData, "heat_reduction_per_item", 1));
@@ -1483,6 +1524,9 @@ public sealed class ConnectionService
 
         suppressDeathUntil = now + TimeSpan.FromSeconds(4);
         var killed = GameActions.KillLocalPlayers();
+        // The run this death ends was ended by someone else, so the run-end send must stay quiet for it.
+        if (killed > 0)
+            deathLinkReceivedThisRun = true;
         LastMessage = killed > 0
             ? $"DeathLink from {deathLink.Source}: local death applied."
             : $"DeathLink from {deathLink.Source}: no live local player to apply it to.";

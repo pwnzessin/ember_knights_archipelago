@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 tools = Path(__file__).resolve().parent
-catalog = json.loads((tools.parent / "apworld" / "ember_knights" / "catalog.json").read_text(encoding="utf-8"))
+catalog = json.loads((tools.parent / "src" / "EmberKnights.Archipelago" / "catalog.json").read_text(encoding="utf-8"))
 
 before = json.loads((tools.parent / "build" / "relic-names-before.json").read_text(encoding="utf-8"))
 after = [orb["name"] for orb in catalog["relicOrbs"]]

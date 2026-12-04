@@ -735,6 +735,77 @@ internal static class EmberTreeCloseCoinsPatch
     }
 }
 
+/// <summary>
+/// Keeps the Geode Miniboss from burrowing when the mod spawned it into an ordinary battle room, where the burrow throws on
+/// every tick and ends the run. The game asks this method whether an attack can be used; answering "no" for the burrow makes
+/// it choose another attack instead. A Geode the game set up itself, in its own miniboss room, is never affected.
+/// </summary>
+[HarmonyPatch(typeof(GameCode.XEnemyGeodeMiniBossSYS), nameof(GameCode.XEnemyGeodeMiniBossSYS.CheckAttackConditions))]
+internal static class GeodeBurrowSuppressPatch
+{
+    private static bool logged;
+
+    [HarmonyPrefix]
+    private static bool Prefix(GameCode.EnemyParams_t P, int AttackIndex, ref bool __result)
+    {
+        try
+        {
+            if (AttackIndex != TrapBossAttackPolicy.GeodeBurrowAttack && AttackIndex != TrapBossAttackPolicy.GeodeSummonAttack)
+                return true;
+            var spawnedByTrap = GameActions.IsTrapSpawnedBoss(P?.EnemyEntity);
+            if (!TrapBossAttackPolicy.IsSuppressed(spawnedByTrap, AttackIndex))
+                return true;
+            if (!logged)
+            {
+                logged = true;
+                ArchipelagoPlugin.LogSource.LogInfo(
+                    $"[TrapBoss] The Geode Miniboss asked for attack {AttackIndex} (burrow is 3, summon is 4); those are turned off for a boss spawned outside its own room.");
+            }
+            __result = false;
+            return false;
+        }
+        catch (Exception exception)
+        {
+            PatchSafety.Report("XEnemyGeodeMiniBossSYS.CheckAttackConditions", exception);
+            return true;
+        }
+    }
+}
+/// <summary>
+/// The second gate on the Geode's burrow and summon, for a Geode the mod spawned. The game picks an attack by more than one
+/// route, so refusing it in <c>CheckAttackConditions</c> is not always enough. Every route ends in <c>SetAttack</c>, so the
+/// attack is swapped there for the melee attack (index 0), which is always a valid choice. Swapping rather than skipping
+/// means the boss still gets a state and a cooldown, so it cannot stall in place. A Geode in its own miniboss room is never
+/// touched.
+/// </summary>
+[HarmonyPatch(typeof(GameCode.XEnemyGeodeMiniBossSYS), nameof(GameCode.XEnemyGeodeMiniBossSYS.SetAttack))]
+internal static class GeodeBurrowRedirectPatch
+{
+    private static int swaps;
+
+    [HarmonyPrefix]
+    private static void Prefix(GameCode.EnemyParams_t P, ref int AttackIndex)
+    {
+        try
+        {
+            if (AttackIndex != TrapBossAttackPolicy.GeodeBurrowAttack && AttackIndex != TrapBossAttackPolicy.GeodeSummonAttack)
+                return;
+            var spawnedByTrap = GameActions.IsTrapSpawnedBoss(P?.EnemyEntity);
+            if (!TrapBossAttackPolicy.IsSuppressed(spawnedByTrap, AttackIndex))
+                return;
+            AttackIndex = TrapBossAttackPolicy.GeodeMeleeAttack;
+            swaps++;
+            if (swaps <= 5 || swaps % 50 == 0)
+                ArchipelagoPlugin.LogSource.LogInfo(
+                    $"[TrapBoss] The Geode asked for its burrow or summon; swapped for the melee attack (swap #{swaps}).");
+        }
+        catch (Exception exception)
+        {
+            PatchSafety.Report("XEnemyGeodeMiniBossSYS.SetAttack", exception);
+        }
+    }
+}
+
 // The tree rewrites its cost labels at moments that cannot be seen from outside, so the coin icon is applied every frame the
 // tree is up. It does work only when a label still holds the Ember tag, and only while coins are what the tree is paying in.
 [HarmonyPatch(typeof(GameCode.UIEmberTreeNew), nameof(GameCode.UIEmberTreeNew.Tick))]
@@ -809,6 +880,56 @@ internal static class EmberTreeSpendCoinsPatch
     }
 }
 
+/// <summary>
+/// The run ended. With the seed's DeathLink mode set to run end, a lost run sends the DeathLink here instead of on every
+/// death, because a revive perk means the player can die several times in one run.
+///
+/// Which game call marks the end of a run is not certain from the code, so this one is logged either way: the type the game
+/// gave (Defeat, Victory, Quit, MainMenu) and whether the local player was alive, so a real run shows what to rely on.
+/// Only a Defeat sends. A quit to the menu or a victory never does.
+/// </summary>
+[HarmonyPatch(typeof(GameCode.XGameOverSYS), nameof(GameCode.XGameOverSYS.ShowGameOverUI))]
+internal static class RunEndDeathLinkPatch
+{
+    [HarmonyPrefix]
+    private static void Prefix(eGameOverType gameOverType)
+    {
+        try
+        {
+            var service = ArchipelagoPlugin.Instance?.Service;
+            if (service is null)
+                return;
+            ArchipelagoPlugin.LogSource.LogInfo(
+                $"[DeathLink] ShowGameOverUI: type {gameOverType}; mode {service.DeathLinkMode}; connected {service.IsActive}.");
+            if (service.IsActive)
+                service.NotifyRunEnded(gameOverType == eGameOverType.Defeat);
+        }
+        catch (Exception exception)
+        {
+            PatchSafety.Report("XGameOverSYS.ShowGameOverUI", exception);
+        }
+    }
+}
+
+[HarmonyPatch(typeof(GameCode.XGameOverSYS), nameof(GameCode.XGameOverSYS.RecordRunToLocalSaveSlot))]
+internal static class RunRecordedTraceDeathLinkPatch
+{
+    [HarmonyPrefix]
+    private static void Prefix(eGameOverType GameOverType)
+    {
+        try
+        {
+            // Trace only. It shows whether this call fires as well as ShowGameOverUI, and in what order, without acting on it.
+            if (ArchipelagoPlugin.Instance?.Service is { IsActive: true } service)
+                ArchipelagoPlugin.LogSource.LogInfo(
+                    $"[DeathLink] RecordRunToLocalSaveSlot: type {GameOverType}; mode {service.DeathLinkMode}.");
+        }
+        catch (Exception exception)
+        {
+            PatchSafety.Report("XGameOverSYS.RecordRunToLocalSaveSlot", exception);
+        }
+    }
+}
 [HarmonyPatch(typeof(GameCode.XPlayerSYS), "EnterDeadState")]
 internal static class LocalDeathPatch
 {
@@ -818,7 +939,13 @@ internal static class LocalDeathPatch
         try
         {
             if (P.IsLocalPlayer)
-                ArchipelagoPlugin.Instance.Service.NotifyLocalDeath();
+            {
+                var service = ArchipelagoPlugin.Instance.Service;
+                // Logged so a real run shows how many deaths there were against how many run ends, and the mode in force.
+                if (service.IsActive && service.DeathLinkEnabled)
+                    ArchipelagoPlugin.LogSource.LogInfo($"[DeathLink] Local player entered the dead state; mode {service.DeathLinkMode}.");
+                service.NotifyLocalDeath();
+            }
         }
         catch (Exception exception)
         {

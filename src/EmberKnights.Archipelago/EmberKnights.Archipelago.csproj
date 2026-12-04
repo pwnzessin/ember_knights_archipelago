@@ -7,7 +7,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>EmberKnights.Archipelago</AssemblyName>
     <RootNamespace>EmberKnights.Archipelago</RootNamespace>
-    <Version>1.6.4</Version>
+    <Version>1.7.0</Version>
     <Deterministic>true</Deterministic>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
@@ -36,7 +36,7 @@
     <Reference Include="UnityEngine.ImageConversionModule"><HintPath>..\..\tools\interop\assemblies\UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="..\..\apworld\ember_knights\catalog.json" LogicalName="EmberKnights.Archipelago.catalog.json" />
+    <EmbeddedResource Include="catalog.json" LogicalName="EmberKnights.Archipelago.catalog.json" />
     <EmbeddedResource Include="Assets\archipelago_coin_32.png" LogicalName="EmberKnights.Archipelago.archipelago_coin_32.png" />
   </ItemGroup>
 </Project>
