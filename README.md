@@ -110,6 +110,7 @@ The file is `BepInEx/config/com.emberknights.archipelago.cfg`. BepInEx creates i
 | `Visuals` | `hud_log_scale` | `0.7` | Size of that window, 0.4 to 1.5. |
 | `Visuals` | `hud_log_hold_seconds` | `6` | How long it stays in focus after a new message, 1 to 60. |
 | `Visuals` | `hud_log_idle_opacity` | `0` | How visible it stays between messages. 0 hides it, 0.3 leaves it faint. |
+| `Visuals` | `hud_log_focus_key` | `F8` | Focuses that window so you can scroll back through it. |
 | `Diagnostics` | `relic_diagnostics` | `true` | Log relic orb activity and the first few relic selects, with what every game check said about each relic you own, to `LogOutput.log` (`[RelicDiag]` lines). |
 | `Diagnostics` | `praxis_diagnostics` | `true` | Log what happens after a Praxis Arena Trap (`[PraxisDiag]` lines). |
 
@@ -128,6 +129,7 @@ Playing through the DLC worlds with a DLC seed has not been verified end to end.
 
 Set `hud_log_window = true` to draw the Archipelago log on the game's own HUD instead of the plain box. It fades in when a message arrives and fades out a few seconds later. It is **experimental and off by default**.
 
+- Press **F8** (`hud_log_focus_key`) to focus the window: it grows, stays visible and can be scrolled with the mouse wheel or PageUp/PageDown; Home and End jump to the oldest and newest line. Press F8 again to close it. The game keeps running and still receives your input.
 - It is drawn locally on your own screen and sends nothing over the game's network, so it does not affect co-op.
 - **Other players only see it if they run the mod too.** The game has no chat channel to carry it, and this plugin does not add one.
 - If the window cannot be drawn or is not fully on screen, the original box stays.

@@ -134,6 +134,29 @@ internal sealed class LogBuffer
         return rows;
     }
 
+    /// <summary>
+    /// A window of <paramref name="maxRows"/> rows into the whole log, for scrolling. <paramref name="offset"/> counts rows
+    /// up from the newest one and is clamped to what exists. Gaps between messages are returned as empty rows.
+    /// </summary>
+    public (IReadOnlyList<Row> Rows, int Offset) ScrolledRows(int maxRows, int maxCharsPerRow, int offset)
+    {
+        maxRows = Math.Max(1, maxRows);
+        var textWidth = Math.Max(8, maxCharsPerRow);
+        var all = new List<Row>();
+        foreach (var entry in entries)
+        {
+            if (all.Count > 0)
+                all.Add(new Row(null, "", LogKind.Info, false));
+            var wrapped = Wrap(entry.Text, textWidth);
+            for (var r = 0; r < wrapped.Count; r++)
+                all.Add(new Row(r == 0 ? FormatTime(entry.Time) : null, wrapped[r], entry.Kind, r == 0));
+        }
+
+        var clamped = Math.Clamp(offset, 0, Math.Max(0, all.Count - maxRows));
+        var start = Math.Max(0, all.Count - maxRows - clamped);
+        return (all.GetRange(start, Math.Min(maxRows, all.Count - start)), clamped);
+    }
+
     public static string FormatTime(DateTime time) => time.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>Breaks one message into rows no longer than <paramref name="width"/>, preferring spaces.</summary>

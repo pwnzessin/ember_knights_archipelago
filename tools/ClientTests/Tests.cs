@@ -1356,6 +1356,24 @@ public class StandardSkillTests
 
 public class LogBufferTests
 {
+    [Fact]
+    public void ScrollingShowsOlderRowsAndStopsAtBothEnds()
+    {
+        var log = new LogBuffer(50);
+        for (var i = 1; i <= 10; i++)
+            log.Add($"message {i}");
+
+        var newest = log.ScrolledRows(3, 40, 0);
+        Assert.Equal("message 10", newest.Rows[^1].Text);
+        var older = log.ScrolledRows(3, 40, 2);
+        Assert.Equal("message 9", older.Rows[^1].Text);
+        var oldest = log.ScrolledRows(3, 40, int.MaxValue);
+        Assert.Equal("message 1", oldest.Rows[0].Text);
+        Assert.Equal(16, oldest.Offset);
+        Assert.Equal(0, log.ScrolledRows(3, 40, -5).Offset);
+        Assert.Empty(new LogBuffer(5).ScrolledRows(3, 40, 4).Rows);
+    }
+
     private static readonly DateTime T0 = new(2026, 11, 15, 14, 23, 0);
 
     private static string[] Texts(IReadOnlyList<LogBuffer.Row> rows) => rows.Select(row => row.Text).ToArray();

@@ -103,6 +103,8 @@ public sealed class ArchipelagoBehaviour : MonoBehaviour
         }
 
         hudWindow.Configure(plugin.HudLogScale.Value, plugin.HudLogHoldSeconds.Value, plugin.HudLogIdleOpacity.Value);
+        if (Input.GetKeyDown(plugin.HudLogFocusKey.Value))
+            hudWindow.ToggleFocus();
         hudWindow.Tick(BuildStatusLine(), visible: true);
     }
 

@@ -11,7 +11,7 @@ public sealed class ArchipelagoPlugin : BasePlugin
 {
     public const string PluginGuid = "com.emberknights.archipelago";
     public const string PluginName = "Ember Knights Archipelago";
-    public const string PluginVersion = "1.7.1";
+    public const string PluginVersion = "1.7.2";
 
     public static ArchipelagoPlugin Instance { get; private set; } = null!;
     public static ManualLogSource LogSource => Instance.Log;
@@ -35,6 +35,7 @@ public sealed class ArchipelagoPlugin : BasePlugin
     public ConfigEntry<float> HudLogScale { get; private set; } = null!;
     public ConfigEntry<float> HudLogHoldSeconds { get; private set; } = null!;
     public ConfigEntry<float> HudLogIdleOpacity { get; private set; } = null!;
+    public ConfigEntry<UnityEngine.KeyCode> HudLogFocusKey { get; private set; } = null!;
 
     private Harmony? harmony;
 
@@ -113,6 +114,11 @@ public sealed class ArchipelagoPlugin : BasePlugin
                 "How visible the HUD log window stays when there is no new message. 0 hides it completely, " +
                 "0.3 leaves it faintly visible.",
                 new AcceptableValueRange<float>(0f, 1f)));
+        HudLogFocusKey = Config.Bind(
+            "Visuals",
+            "hud_log_focus_key",
+            UnityEngine.KeyCode.F8,
+            "Key that brings the HUD log window into focus so you can scroll back through it. Press it again to close.");
         PraxisDiagnosticsEnabled = Config.Bind(
             "Diagnostics",
             "praxis_diagnostics",

@@ -16,10 +16,12 @@ namespace EmberKnights.Archipelago;
 internal sealed class HudLogWindow
 {
     private const string RootName = "ArchipelagoLogWindow";
-    private const int Capacity = 60;
+    private const int Capacity = 300;
     private const float Width = 460f;
     private const float RowHeight = 17f;
     private const int Rows = 9;
+    private const int FocusedRows = 22;
+    private const int WheelRows = 3;
     /// <summary>Where message text starts, in em, so wrapped rows hang under the text instead of under the time.</summary>
     private const float TextStartEm = 3.4f;
     private const float LogFontSize = 12f;
@@ -41,6 +43,8 @@ internal sealed class HudLogWindow
     private int renderedVersion = -1;
     private string renderedStatus = "";
     private bool failed;
+    private bool focused;
+    private int scrollOffset;
     private bool loggedTarget;
     private bool onScreenConfirmed;
     private int geometryReports;
@@ -59,8 +63,54 @@ internal sealed class HudLogWindow
 
     public void Add(string? line)
     {
-        if (buffer.Add(line))
-            fade.Poke(Time.realtimeSinceStartup);
+        if (!buffer.Add(line))
+            return;
+        fade.Poke(Time.realtimeSinceStartup);
+        // While scrolled up, stay on the same text instead of being pushed along by new messages.
+        if (focused && scrollOffset > 0)
+            scrollOffset += LogBuffer.Wrap(line!.Trim(), CharsPerRow).Count + 1;
+    }
+
+    private static int CharsPerRow =>
+        // Characters that fit beside the time column, from the font size rather than a fixed pixel guess.
+        Math.Max(12, (int)((Width - 16f - TextStartEm * LogFontSize) / (LogFontSize * AverageCharEm)));
+
+    /// <summary>Brings the window forward for reading back, or returns it to its normal fading self.</summary>
+    public void ToggleFocus()
+    {
+        focused = !focused;
+        scrollOffset = 0;
+        renderedVersion = -1;
+        renderedStatus = "";
+        fade.Pin(Time.realtimeSinceStartup);
+        ApplyLayout();
+    }
+
+    private void ApplyLayout()
+    {
+        if (root == null || logText == null)
+            return;
+        var rows = focused ? FocusedRows : Rows;
+        root.GetComponent<RectTransform>().sizeDelta = new Vector2(Width, 24f + rows * RowHeight + 10f);
+        logText.rectTransform.sizeDelta = new Vector2(Width - 16f, rows * RowHeight);
+        root.GetComponent<Image>().color = new Color(0.05f, 0.06f, 0.09f, focused ? 0.92f : 0.72f);
+    }
+
+    private void ReadScrollInput()
+    {
+        var move = 0;
+        var wheel = Input.mouseScrollDelta.y;
+        if (wheel > 0f) move += WheelRows;
+        if (wheel < 0f) move -= WheelRows;
+        if (Input.GetKeyDown(KeyCode.PageUp)) move += FocusedRows - 2;
+        if (Input.GetKeyDown(KeyCode.PageDown)) move -= FocusedRows - 2;
+        var target = scrollOffset + move;
+        if (Input.GetKeyDown(KeyCode.Home)) target = int.MaxValue;
+        if (Input.GetKeyDown(KeyCode.End)) target = 0;
+        if (target == scrollOffset)
+            return;
+        scrollOffset = Math.Max(0, target);
+        renderedVersion = -1;
     }
 
     /// <summary>Applies the user's config. Cheap to call every frame; it only acts when a value changed.</summary>
@@ -111,6 +161,12 @@ internal sealed class HudLogWindow
             root.SetActive(visible);
             if (!visible)
                 return;
+            if (focused)
+            {
+                fade.Pin(Time.realtimeSinceStartup);
+                ReadScrollInput();
+                status = "<b>LOG</b>   mouse wheel / PgUp / PgDn scroll, Home / End jump";
+            }
             var alpha = fade.Tick(Time.realtimeSinceStartup);
             if (group != null)
                 group.alpha = alpha;
@@ -125,11 +181,17 @@ internal sealed class HudLogWindow
             if (renderedVersion != buffer.Version)
             {
                 renderedVersion = buffer.Version;
-                // Characters that fit beside the time column, from the font size rather than a fixed pixel guess.
-                var textWidthPx = Width - 16f - TextStartEm * LogFontSize;
-                var chars = Math.Max(12, (int)(textWidthPx / (LogFontSize * AverageCharEm)));
-                var rows = buffer.VisibleRows(Rows, chars, gapBetweenMessages: true);
-                logText!.text = LogFormatter.Build(rows, TextStartEm, gapBetweenMessages: true);
+                if (focused)
+                {
+                    var view = buffer.ScrolledRows(FocusedRows, CharsPerRow, scrollOffset);
+                    scrollOffset = view.Offset;
+                    logText!.text = LogFormatter.Build(view.Rows, TextStartEm);
+                }
+                else
+                {
+                    var rows = buffer.VisibleRows(Rows, CharsPerRow, gapBetweenMessages: true);
+                    logText!.text = LogFormatter.Build(rows, TextStartEm, gapBetweenMessages: true);
+                }
             }
         }
         catch (Exception exception)
@@ -191,6 +253,7 @@ internal sealed class HudLogWindow
         var scale = appliedScale > 0f ? appliedScale : 1f;
         rootRect.localScale = new Vector3(scale, scale, 1f);
         fade.Poke(Time.realtimeSinceStartup);
+        ApplyLayout();
 
         renderedVersion = -1;
         renderedStatus = "";
