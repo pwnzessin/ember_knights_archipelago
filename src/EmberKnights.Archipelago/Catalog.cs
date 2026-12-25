@@ -75,6 +75,8 @@ public sealed class HeatModifierDefinition
     public string Kind { get; set; } = "";
     public int[] Costs { get; set; } = Array.Empty<int>();
     public string? Unsafe { get; set; }
+    public bool Dlc { get; set; }
+    public bool Optional { get; set; }
 }
 
 public sealed class HeatCatalogDefinition
@@ -404,7 +406,7 @@ public static class GameCatalog
             catalog.Minibosses.Count != 16 || catalog.Bosses.Count != 14 ||
             catalog.EmberTree.Count != 30 || catalog.WeaponMods.Count != 87 || catalog.RoomMilestones.Count != 18 ||
             catalog.RelicOrbs.Count != 53 || catalog.DefaultRelics.Count != 43 ||
-            catalog.Heat.MaxHeat != 55 || catalog.Heat.Modifiers.Count != 17 ||
+            catalog.Heat.MaxHeat != 55 || catalog.Heat.Modifiers.Count != 21 ||
             catalog.Fillers.Count != 8)
             throw new InvalidOperationException("Archipelago catalog counts do not match the supported game version.");
         if (catalog.Dlc.Skills.Count != 10 || catalog.Dlc.Weapons.Count != 2 || catalog.Dlc.Minibosses.Count != 4 ||

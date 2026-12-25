@@ -109,6 +109,8 @@ public sealed class ConnectionService
     /// when the run is lost. See <see cref="DeathLinkPolicy"/>.
     /// </summary>
     public string DeathLinkMode { get; private set; } = DeathLinkPolicy.EveryDeath;
+    public bool DlcHeatModifiers { get; private set; }
+    public bool ChaosModifier { get; private set; }
     public int StartHeat { get; private set; }
     public int MinimumHeat { get; private set; }
     public int HeatReductionPerItem { get; private set; } = 1;
@@ -123,7 +125,7 @@ public sealed class ConnectionService
     /// from before the option existed leaves it false, and trap enemies then come from the world the player is in.
     /// </summary>
     public bool TrapEnemiesAnyWorld { get; private set; }
-    public int ActiveHeat => HeatSolver.EffectiveHeat(StartHeat, MinimumHeat, HeatReductionPerItem, HeatReductionsReceived);
+    public int ActiveHeat => HeatSolver.EffectiveHeat(StartHeat, MinimumHeat, HeatReductionPerItem, HeatReductionsReceived, DlcHeatModifiers, ChaosModifier);
     public int StartingArchipelagoCoins { get; private set; } = 1;
 
     /// <summary>
@@ -214,6 +216,8 @@ public sealed class ConnectionService
         roomProgress.Reset();
         RelicOrbPickupPatch.Reset();
         wasInRunWorld = false;
+        DlcHeatModifiers = false;
+        ChaosModifier = false;
         StartHeat = 0;
         MinimumHeat = 0;
         HeatReductionPerItem = 1;
@@ -735,7 +739,7 @@ public sealed class ConnectionService
     {
         if (!IsActive)
             return;
-        GameActions.ApplyHeat(ActiveHeat, RandomHeatAssortment, heatRunSeed, CuratedHeatDifficulty, out _);
+        GameActions.ApplyHeat(ActiveHeat, RandomHeatAssortment, heatRunSeed, CuratedHeatDifficulty, DlcHeatModifiers, ChaosModifier, out _);
     }
 
     public void EnforceArchipelagoCoins()
@@ -1084,8 +1088,13 @@ public sealed class ConnectionService
             DeathLinkEnabled = ReadSlotBool(success.SlotData, "death_link", plugin.DeathLink.Value);
             DeathLinkMode = DeathLinkPolicy.ReadMode(ReadSlotString(success.SlotData, "death_link_mode", DeathLinkPolicy.EveryDeath));
             deathLinkReceivedThisRun = false;
-            StartHeat = Math.Clamp(ReadSlotInt(success.SlotData, "start_heat", 0), 0, HeatSolver.MaxBaseHeat);
-            MinimumHeat = Math.Clamp(ReadSlotInt(success.SlotData, "minimum_heat", 15), 0, HeatSolver.MaxBaseHeat);
+            success.SlotData.TryGetValue("dlc_heat_modifiers", out var dlcHeatRaw);
+            DlcHeatModifiers = DlcPolicy.ReadDlcActive(dlcHeatRaw);
+            success.SlotData.TryGetValue("chaos_modifier", out var chaosRaw);
+            ChaosModifier = DlcPolicy.ReadDlcActive(chaosRaw);
+            var maxHeat = HeatSolver.MaxHeatFor(DlcHeatModifiers, ChaosModifier);
+            StartHeat = Math.Clamp(ReadSlotInt(success.SlotData, "start_heat", 0), 0, maxHeat);
+            MinimumHeat = Math.Clamp(ReadSlotInt(success.SlotData, "minimum_heat", 15), 0, maxHeat);
             HeatReductionPerItem = Math.Max(1, ReadSlotInt(success.SlotData, "heat_reduction_per_item", 1));
             var heatModeText = ReadSlotString(success.SlotData, "heat_mode", plugin.HeatMode.Value);
             RandomHeatAssortment = !string.Equals(heatModeText, "sequential", StringComparison.OrdinalIgnoreCase) &&

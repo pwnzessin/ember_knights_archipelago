@@ -30,8 +30,45 @@ public sealed class ProbeBehaviour : MonoBehaviour
     {
     }
 
+    private List<int> lastRanks = new();
+    private float nextPoll;
+
+    /// <summary>Appends one line to BepInEx/heat-probe.log each time the selected ranks change.</summary>
+    private void LogRankChanges()
+    {
+        if (Time.unscaledTime < nextPoll)
+            return;
+        nextPoll = Time.unscaledTime + 0.2f;
+
+        try
+        {
+            var game = GameCode.Game;
+            var world = game?.World;
+            var ranks = Ranks(world?.GameMods?.ModRanks ?? game?.LocalSaveSlot?.GameMods?.ModRanks);
+            if (ranks.Count == 0 || ranks.SequenceEqual(lastRanks))
+                return;
+
+            var changes = Enumerable.Range(0, ranks.Count)
+                .Select(id => (Id: id, Old: id < lastRanks.Count ? lastRanks[id] : 0, New: ranks[id]))
+                .Where(change => change.Old != change.New)
+                .Select(change => $"id {change.Id}: {change.Old} -> {change.New}");
+            var total = world is null ? "?" : GameCode.GameUtils.GetTotalGameModifierOrbs(world).ToString();
+            var line = $"{DateTime.Now:s} total={total} length={ranks.Count} {string.Join(", ", changes)}";
+
+            File.AppendAllText(Path.Combine(Paths.BepInExRootPath, "heat-probe.log"), line + Environment.NewLine);
+            ProbePlugin.Instance.Log.LogInfo(line);
+            lastRanks = ranks;
+        }
+        catch (Exception)
+        {
+            // The game is still loading; try again on the next poll.
+        }
+    }
+
     private void Update()
     {
+        LogRankChanges();
+
         if (!Input.GetKeyDown(KeyCode.F9))
             return;
 
@@ -105,7 +142,7 @@ public sealed class ProbeBehaviour : MonoBehaviour
     {
         try
         {
-            var path = Path.Combine(Paths.GameRootPath, "ArchipelagoMod", "build", $"heat-probe-{snapshotNumber:D2}.json");
+            var path = Path.Combine(Paths.BepInExRootPath, $"heat-probe-{snapshotNumber:D2}.json");
             File.WriteAllText(path, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
             ProbePlugin.Instance.Log.LogInfo($"Heat snapshot {snapshotNumber} written to {path}.");
         }

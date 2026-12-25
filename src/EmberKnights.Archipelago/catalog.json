@@ -1932,7 +1932,44 @@
         "costs": [
           3
         ],
-        "unsafe": "Chaos randomizes the world order, which would break the world-order logic and room milestones."
+        "optional": true
+      },
+      {
+        "id": 19,
+        "name": "Discipline",
+        "kind": "toggle",
+        "costs": [
+          5
+        ],
+        "dlc": true
+      },
+      {
+        "id": 20,
+        "name": "Blind",
+        "kind": "toggle",
+        "costs": [
+          3
+        ],
+        "dlc": true
+      },
+      {
+        "id": 21,
+        "name": "Purge",
+        "kind": "toggle",
+        "costs": [
+          3
+        ],
+        "dlc": true
+      },
+      {
+        "id": 22,
+        "name": "Incompetence",
+        "kind": "level",
+        "costs": [
+          2,
+          5
+        ],
+        "dlc": true
       }
     ]
   },

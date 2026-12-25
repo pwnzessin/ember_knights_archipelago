@@ -440,6 +440,8 @@ public static class GameActions
         bool randomAssortment,
         int randomSeed,
         bool curatedTiers,
+        bool dlcModifiers,
+        bool chaos,
         out int gameReportedTotal)
     {
         gameReportedTotal = 0;
@@ -467,7 +469,15 @@ public static class GameActions
             if (!saveSlot.HasSeenCutscene(eCutscene.PraxisStabilizeTear_C5))
                 saveSlot.MarkCutsceneAsSeen(eCutscene.PraxisStabilizeTear_C5);
 
-            var desired = HeatSolver.SolveRanks(targetHeat, randomAssortment, randomSeed, curatedTiers);
+            // In a run the world order is already decided, so Chaos stays however the run started.
+            bool? chaosLock = null;
+            var currentRanks = world.GameMods?.ModRanks;
+            if (currentRanks is not null && currentRanks.Length > HeatSolver.ChaosModId &&
+                DlcPolicy.IsRunWorld((int)(world.currentArea?.areaName ?? 0), dlcActive: true))
+                chaosLock = currentRanks[HeatSolver.ChaosModId] > 0;
+
+            var desired = HeatSolver.SolveRanks(
+                targetHeat, randomAssortment, randomSeed, curatedTiers, dlcModifiers, chaos, chaosLock);
             var changed = false;
             ApplyingHeat = true;
             try

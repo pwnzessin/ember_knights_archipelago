@@ -33,6 +33,7 @@ internal static class CoinHud
     private static bool failed;
     private static string rendered = "";
     private static bool loggedBuild;
+    private static bool loggedMissing;
 
     public static void Tick()
     {
@@ -82,9 +83,19 @@ internal static class CoinHud
         var refs = hud?.Refs;
         var emberRow = refs?.EmberContainerRT;
         var ashRow = refs?.ModEnergyContainerRT;
-        var parent = emberRow?.parent as RectTransform;
+        // The interop types .parent and Find() as Transform, so a C# "as" cast can come back null for a RectTransform.
+        var parent = emberRow?.parent?.TryCast<RectTransform>();
         if (refs is null || emberRow is null || ashRow is null || parent is null)
-            return; // The HUD is not up yet (title screen, loading). Try again on the next tick.
+        {
+            // Normal while the HUD is not up yet. With the HUD present it means the row can never be built, so say so once.
+            if (refs is not null && !loggedMissing)
+            {
+                loggedMissing = true;
+                ArchipelagoPlugin.LogSource.LogWarning(
+                    $"[CoinHud] HUD parts not found yet: ember={emberRow is not null}, ash={ashRow is not null}, parent={parent is not null}.");
+            }
+            return;
+        }
 
         var font = refs.EmberLabel?.font;
         if (font is null)
@@ -121,7 +132,7 @@ internal static class CoinHud
         // Icon. The game's Ember icon is an image anchored to the CENTRE of its row, so its position is measured from the
         // row's middle, while this row's icon is anchored to the left edge. The coin is placed over the Ember icon's own
         // column: its centre measured from the left edge is (half the row width + the icon's offset from the middle).
-        var emberIcon = emberRow.Find("EmberIcon") as RectTransform;
+        var emberIcon = emberRow.Find("EmberIcon")?.TryCast<RectTransform>();
         var rowWidth = emberRow.sizeDelta.x > 1f ? emberRow.sizeDelta.x : 100f;
         var iconHeight = emberIcon is not null && emberIcon.sizeDelta.y > 8f ? emberIcon.sizeDelta.y : FallbackIconSize;
         // The coin is square and is kept a little smaller than the tall Ember drop so it sits at the same visual weight.
@@ -175,7 +186,15 @@ internal static class CoinHud
         label.raycastTarget = false;
         if (ashText is not null)
         {
-            // Match the game's own number style so the three rows read as one set.
+            // Match the game's own number style so the three rows read as one set. The font comes from the text the
+            // game actually draws, and its material carries the outline and shadow.
+            if (ashText.font != null)
+            {
+                label.font = ashText.font;
+                label.fontSharedMaterial = ashText.fontSharedMaterial;
+            }
+            ArchipelagoPlugin.LogSource.LogInfo(
+                $"[CoinHud] number style: font '{label.font?.name}', material '{label.fontSharedMaterial?.name}', style {ashText.fontStyle}.");
             label.fontSize = ashText.fontSize;
             label.color = ashText.color;
             label.alignment = ashText.alignment;

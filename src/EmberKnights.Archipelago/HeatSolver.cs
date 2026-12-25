@@ -9,7 +9,25 @@ public static class HeatSolver
 {
     public const int ModRanksLength = 23;
     public const int MaxBaseHeat = 55;
+    public const int MaxDlcHeat = 71;
+    public const int ChaosModId = 17;
+    public const int ChaosHeat = 3;
     private const int UnitStepCapacity = 39;
+
+    /// <summary>The DLC modifier steps, gentlest first: Incompetence 1 and 2, Blind, Purge, Discipline.</summary>
+    private static readonly ScheduleStep[] DlcSteps =
+    {
+        new(22, false, 0, 2, false),
+        new(22, false, 0, 3, false),
+        new(20, false, 0, 3, false),
+        new(21, false, 0, 3, false),
+        new(19, false, 0, 5, false),
+    };
+
+    public static int MaxHeatFor(bool dlcModifiers, bool chaos) =>
+        (dlcModifiers ? MaxDlcHeat : MaxBaseHeat) + (chaos ? ChaosHeat : 0);
+
+    private static readonly ScheduleStep ChaosStep = new(ChaosModId, false, 0, ChaosHeat, false);
 
     private readonly record struct UnitStep(int ModId, bool IsBit, int BitIndex);
     private readonly record struct ScheduleStep(int ModId, bool IsBit, int BitIndex, int Cost, bool Backoffable);
@@ -31,10 +49,12 @@ public static class HeatSolver
         }
     }
 
-    public static int EffectiveHeat(int startHeat, int minimumHeat, int reductionPerItem, int reductionsReceived)
+    public static int EffectiveHeat(
+        int startHeat, int minimumHeat, int reductionPerItem, int reductionsReceived, bool dlcModifiers = false,
+        bool chaos = false)
     {
-        var clampedStart = Math.Clamp(startHeat, 0, MaxBaseHeat);
-        var clampedMin = Math.Clamp(minimumHeat, 0, MaxBaseHeat);
+        var clampedStart = Math.Clamp(startHeat, 0, MaxHeatFor(dlcModifiers, chaos));
+        var clampedMin = Math.Clamp(minimumHeat, 0, MaxHeatFor(dlcModifiers, chaos));
         var floor = Math.Min(clampedStart, clampedMin);
         var step = Math.Max(1, reductionPerItem);
         var reduced = clampedStart - Math.Max(0, reductionsReceived) * step;
@@ -49,10 +69,55 @@ public static class HeatSolver
         int targetHeat,
         bool randomAssortment = false,
         int randomSeed = 0,
-        bool curatedTiers = false) =>
-        randomAssortment
-            ? SolveRandomAssortment(targetHeat, randomSeed, curatedTiers)
+        bool curatedTiers = false,
+        bool dlcModifiers = false,
+        bool chaos = false,
+        bool? chaosLock = null)
+    {
+        var ranks = SolveFree(targetHeat, randomAssortment, randomSeed, curatedTiers, dlcModifiers, chaos);
+        if (!chaos || chaosLock is not { } locked || locked == (ranks[ChaosModId] > 0))
+            return ranks;
+
+        // Chaos must stay as it is during a run, so the other modifiers make up the rest of the heat.
+        ranks = SolveFree(
+            locked ? targetHeat - ChaosHeat : targetHeat,
+            randomAssortment, randomSeed, curatedTiers, dlcModifiers, chaos: false);
+        ranks[ChaosModId] = locked ? 1 : 0;
+        return ranks;
+    }
+
+    private static int[] SolveFree(
+        int targetHeat, bool randomAssortment, int randomSeed, bool curatedTiers, bool dlcModifiers, bool chaos)
+    {
+        if (randomAssortment)
+            return SolveRandomAssortment(targetHeat, randomSeed, curatedTiers, dlcModifiers, chaos);
+        var baseMax = MaxHeatFor(dlcModifiers: false, chaos: false);
+        return (dlcModifiers || chaos) && targetHeat > baseMax
+            ? SolveSequentialExtra(targetHeat, dlcModifiers, chaos)
             : SolveSequential(targetHeat);
+    }
+
+    private static IEnumerable<ScheduleStep> ExtraSteps(bool dlcModifiers, bool chaos)
+    {
+        var steps = dlcModifiers ? DlcSteps : Array.Empty<ScheduleStep>();
+        return chaos ? steps.Append(ChaosStep) : steps;
+    }
+
+    /// <summary>Above the base maximum, adds the optional modifiers and takes the overshoot out of the base.</summary>
+    private static int[] SolveSequentialExtra(int targetHeat, bool dlcModifiers, bool chaos)
+    {
+        var target = Math.Min(targetHeat, MaxHeatFor(dlcModifiers, chaos));
+        var steps = ExtraSteps(dlcModifiers, chaos).ToArray();
+        var cost = 0;
+        var used = 0;
+        while (cost < target - MaxBaseHeat)
+            cost += steps[used++].Cost;
+
+        var ranks = SolveSequential(target - cost);
+        foreach (var step in steps.Take(used))
+            ranks[step.ModId]++;
+        return ranks;
+    }
 
     public const int TierCount = 5;
 
@@ -61,7 +126,7 @@ public static class HeatSolver
     /// position that the step turns on, so a modifier can sit in two different tiers.
     /// <list type="bullet">
     /// <item>Tier 1: Pantheon.</item>
-    /// <item>Tier 2: Malice.</item>
+    /// <item>Tier 2: Malice, and with the DLC modifiers Discipline, Blind, Purge and Incompetence.</item>
     /// <item>Tier 3: Hulking/Haste/Ruin/Onslaught/Horde levels 1-2, Challenger, Inflation 1, Tyrant.</item>
     /// <item>Tier 4: the same five at levels 3-4, Aficionado, Sealed, Inflation 2.</item>
     /// <item>Tier 5: Doused, Fragile, Blitz.</item>
@@ -74,6 +139,8 @@ public static class HeatSolver
         1 or 2 or 3 or 4 or 5 => level <= 2 ? 3 : 4,
         8 => 3,                                   // Challenger
         14 => 3,                                  // Tyrant
+        ChaosModId => 5,
+        19 or 20 or 21 or 22 => 2,                // Discipline, Blind, Purge, Incompetence (DLC)
         12 => level <= 1 ? 3 : 4,                 // Inflation
         15 => 4,                                  // Aficionado
         11 => 4,                                  // Sealed
@@ -158,14 +225,18 @@ public static class HeatSolver
         return ranks;
     }
 
-    private static int[] SolveRandomAssortment(int targetHeat, int randomSeed, bool curatedTiers)
+    private static int[] SolveRandomAssortment(int targetHeat, int randomSeed, bool curatedTiers, bool dlcModifiers, bool chaos)
     {
         var ranks = new int[ModRanksLength];
-        var clamped = Math.Clamp(targetHeat, 0, MaxBaseHeat);
+        var clamped = Math.Clamp(targetHeat, 0, MaxHeatFor(dlcModifiers, chaos));
         if (clamped == 0)
             return ranks;
 
-        var schedule = curatedTiers ? BuildCuratedSchedule(randomSeed) : BuildRandomSchedule(randomSeed);
+        var schedule = curatedTiers
+            ? BuildCuratedSchedule(randomSeed, dlcModifiers, chaos)
+            : BuildRandomSchedule(randomSeed);
+        if ((dlcModifiers || chaos) && !curatedTiers)
+            schedule = AddExtraSteps(schedule, randomSeed, ExtraSteps(dlcModifiers, chaos).ToArray());
         var sum = 0;
         var endIndex = 0;
         for (var i = 0; i < schedule.Length; i++)
@@ -207,7 +278,7 @@ public static class HeatSolver
     /// steps are shuffled, except that the steps of one modifier keep their order (level 2 never comes before
     /// level 1, and bit n+1 never before bit n), so a modifier's levels always fill in from the bottom.
     /// </summary>
-    private static ScheduleStep[] BuildCuratedSchedule(int randomSeed)
+    private static ScheduleStep[] BuildCuratedSchedule(int randomSeed, bool dlcModifiers, bool chaos)
     {
         var rng = new Random(randomSeed == 0 ? 0x5A17C3D9 : randomSeed);
         var schedule = new List<ScheduleStep>(46);
@@ -215,6 +286,7 @@ public static class HeatSolver
         for (var tier = 1; tier <= TierCount; tier++)
         {
             var steps = CuratedSteps().Where(entry => entry.Tier == tier).Select(entry => entry.Step).ToList();
+            steps.AddRange(ExtraSteps(dlcModifiers, chaos).Where(step => TierOf(step.ModId, 1) == tier));
 
             // Shuffle which modifier each slot belongs to, then hand that modifier's steps out in their own order.
             var queues = steps
@@ -336,6 +408,33 @@ public static class HeatSolver
             schedule[2 + middleLength + i] = ToScheduleStep(trailingBlitzUnits[i]);
 
         return schedule;
+    }
+
+    /// <summary>
+    /// Mixes the optional steps into a random schedule at random places. They go after the fourth +1 step, so a +5 step can
+    /// still land on every in-between heat. The base schedule itself stays as it is without the optional modifiers.
+    /// </summary>
+    private static ScheduleStep[] AddExtraSteps(ScheduleStep[] baseSchedule, int randomSeed, ScheduleStep[] extra)
+    {
+        var rng = new Random(randomSeed ^ 0x2C9277B5);
+        var schedule = baseSchedule.ToList();
+        var ones = 0;
+        var first = 0;
+        while (ones < 4)
+        {
+            if (schedule[first++].Backoffable)
+                ones++;
+        }
+
+        // Shuffle which modifier gets which place; Incompetence's two steps keep their order.
+        var queues = extra.GroupBy(step => step.ModId)
+            .ToDictionary(group => group.Key, group => new Queue<ScheduleStep>(group));
+        var order = extra.Select(step => step.ModId).OrderBy(_ => rng.Next()).ToList();
+        var positions = order.Select(_ => rng.Next(first, schedule.Count + 1)).OrderBy(position => position).ToList();
+        for (var i = 0; i < order.Count; i++)
+            schedule.Insert(positions[i] + i, queues[order[i]].Dequeue());
+
+        return schedule.ToArray();
     }
 
     private static ScheduleStep ToScheduleStep(UnitStep step) =>

@@ -309,6 +309,56 @@ public class HeatSolverTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void DlcModifiersProduceTheExactHeatUpToTheDlcMaximum(bool random, bool curated)
+    {
+        var used = new HashSet<int>();
+        for (var seed = 1; seed <= 200; seed++)
+        {
+            for (var target = 0; target <= HeatSolver.MaxDlcHeat; target++)
+            {
+                var ranks = HeatSolver.SolveRanks(target, random, seed * 7919, curated, dlcModifiers: true);
+                Assert.Equal(target, HeatSolver.CalculateTotalHeat(ranks, Catalog));
+                Assert.InRange(ranks[22], 0, 2);
+                Assert.All(new[] { 16, 17, 18 }, modId => Assert.Equal(0, ranks[modId]));
+                used.UnionWith(Enumerable.Range(19, 4).Where(modId => ranks[modId] > 0));
+            }
+        }
+        Assert.Equal(new[] { 19, 20, 21, 22 }, used.OrderBy(id => id));
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public void ChaosProducesTheExactHeatAndStaysLocked(bool random, bool curated, bool dlc)
+    {
+        var max = HeatSolver.MaxHeatFor(dlc, chaos: true);
+        for (var seed = 1; seed <= 100; seed++)
+        {
+            for (var target = 0; target <= max; target++)
+            {
+                var free = HeatSolver.SolveRanks(target, random, seed * 7919, curated, dlc, chaos: true);
+                Assert.Equal(target, HeatSolver.CalculateTotalHeat(free, Catalog));
+                foreach (var locked in new[] { false, true })
+                {
+                    var ranks = HeatSolver.SolveRanks(target, random, seed * 7919, curated, dlc, true, locked);
+                    Assert.Equal(locked ? 1 : 0, ranks[HeatSolver.ChaosModId]);
+                    // Heat only falls during a run, so these are the targets a locked run can reach.
+                    var reachable = locked ? target >= HeatSolver.ChaosHeat : target <= max - HeatSolver.ChaosHeat;
+                    if (reachable)
+                        Assert.Equal(target, HeatSolver.CalculateTotalHeat(ranks, Catalog));
+                }
+            }
+        }
+    }
+
     [Fact]
     public void RandomAssortmentProducesTheExactHeatAcrossSeedsAndDiffersBetweenSeeds()
     {
@@ -4016,7 +4066,7 @@ public class SharedCatalogSyncTests
     // this repository builds and tests alone. This is the SHA-256 of the world's copy at the release this plugin was made
     // for. When the world's catalog changes, copy the new file here AND update this hash in the same commit, so a plugin
     // can never ship with ids that disagree with the world it is paired with.
-    private const string WorldCatalogSha256 = "B09D22A2C66B8599932869E4E1D3832E6B28CA678EC45781FDDFF2648D2466FA";
+    private const string WorldCatalogSha256 = "3B7DB08770D9C6B81CB9645055931C6815D8A112BA86346523B6ED69C30A827F";
 
     [Fact]
     public void TheEmbeddedCatalogIsTheOneTheWorldWasReleasedWith()
