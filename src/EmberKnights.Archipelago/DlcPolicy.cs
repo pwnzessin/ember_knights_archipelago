@@ -53,6 +53,16 @@ internal static class DlcPolicy
     /// The number of orb checks a seed has: the base orbs, plus the DLC orbs when the DLC is on. An orb past this count
     /// has no location and is ignored.
     /// </summary>
+    /// <summary>
+    /// The number of the next "Relic Orb" check. Base and DLC orbs share one sequence. A session started before they did
+    /// has already sent <paramref name="separateDlcOrbs"/> checks right after the base range, which are skipped.
+    /// </summary>
+    public static int NextOrbOrder(int highestUsed, int separateDlcOrbs, int baseOrbs)
+    {
+        var next = highestUsed + 1;
+        return next > baseOrbs && next <= baseOrbs + separateDlcOrbs ? baseOrbs + separateDlcOrbs + 1 : next;
+    }
+
     public static int OrbCheckCount(int baseOrbs, int dlcOrbs, bool dlcActive) => baseOrbs + (dlcActive ? dlcOrbs : 0);
 
     /// <summary>

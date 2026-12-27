@@ -56,6 +56,9 @@ public sealed class SessionState
     /// </summary>
     public int DlcOrbsCollected { get; set; }
 
+    /// <summary>"Relic Orb" numbers picked up but not yet identified by Esper, oldest first. Null in older sessions.</summary>
+    public List<int>? PendingOrbReveals { get; set; }
+
     /// <summary>DLC orbs Esper has already identified (the DLC counterpart of <see cref="RelicsRevealed"/>).</summary>
     public int DlcRelicsRevealed { get; set; }
 

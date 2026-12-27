@@ -111,6 +111,10 @@ public sealed class ConnectionService
     public string DeathLinkMode { get; private set; } = DeathLinkPolicy.EveryDeath;
     public bool DlcHeatModifiers { get; private set; }
     public bool ChaosModifier { get; private set; }
+    /// <summary>"normal", "at_start" or "multiworld". Seeds without the key are "normal".</summary>
+    public string SkillConvergenceMode { get; private set; } = "normal";
+    private bool conduitGemReceived;
+    public bool WithholdsConduitGem => IsActive && SkillConvergenceMode == "multiworld" && !conduitGemReceived;
     public int StartHeat { get; private set; }
     public int MinimumHeat { get; private set; }
     public int HeatReductionPerItem { get; private set; } = 1;
@@ -218,6 +222,8 @@ public sealed class ConnectionService
         wasInRunWorld = false;
         DlcHeatModifiers = false;
         ChaosModifier = false;
+        SkillConvergenceMode = "normal";
+        conduitGemReceived = false;
         StartHeat = 0;
         MinimumHeat = 0;
         HeatReductionPerItem = 1;
@@ -371,65 +377,61 @@ public sealed class ConnectionService
     {
         if (!IsActive || state is null || orbsHandedIn <= 0)
             return null;
-        var chosen = RelicOrbPolicy.ChooseReveals(state.RelicsRevealed, orbsHandedIn, state.OrbsCollected, ScoutedOrbAt);
-        // Orbs are identified in the order they were picked up, so every handed-in orb advances the counter,
-        // including ones whose item could not be shown.
-        state.RelicsRevealed = Math.Min(state.OrbsCollected, state.RelicsRevealed + orbsHandedIn);
+        var pending = PendingOrbReveals();
+        var chosen = RelicOrbPolicy.ChooseReveals(0, orbsHandedIn, pending.Count, slot => ScoutedOrbAt(pending[slot - 1]));
+        // Orbs are identified in the order they were picked up, including ones whose item could not be shown.
+        var shown = Math.Min(orbsHandedIn, pending.Count);
+        pending.RemoveRange(0, shown);
+        state.RelicsRevealed += shown;
         SaveState();
         return chosen;
     }
 
+    /// <summary>A base orb, or a DLC orb when the seed uses the DLC. Other relics keep the game's own behavior.</summary>
+    public bool IsRandomizedOrbRelic(int relicDefId) =>
+        GameCatalog.Data.IsOrbRelic(relicDefId) || (DlcActive && GameCatalog.Data.IsDlcOrbRelic(relicDefId));
+
+    private List<int> PendingOrbReveals() =>
+        state!.PendingOrbReveals ??= Enumerable.Range(
+            state.RelicsRevealed + 1, Math.Max(0, state.OrbsCollected - state.RelicsRevealed)).ToList();
+
+    private long? LocationForOrb(int order)
+    {
+        var catalog = GameCatalog.Data;
+        if (order <= catalog.RelicOrbs.Count)
+            return catalog.LocationForRelicOrb(order);
+        return DlcActive ? catalog.LocationForDlcRelicOrb(order - catalog.RelicOrbs.Count) : null;
+    }
+
     /// <summary>
-    /// Records that the player picked up a relic orb and reports the matching "Relic Orb N" check straight away.
-    /// The orb stays pending in the save so Esper can still identify it later. Orbs are numbered by how many have
-    /// been collected, not by the relic inside, because the game's own choice of relic depends on unlock state
-    /// that the multiworld now controls.
+    /// Records that the player picked up a relic orb and reports the next "Relic Orb N" check straight away. With the
+    /// DLC, base and DLC orbs count in one sequence. The orb stays pending in the save so Esper can identify it later.
     /// </summary>
     public void CollectRelicOrb()
     {
         if (!IsActive || state is null)
             return;
 
-        var order = state.OrbsCollected + 1;
-        if (GameCatalog.Data.LocationForRelicOrb(order) is not { } locationId)
+        var order = DlcPolicy.NextOrbOrder(
+            state.OrbsCollected, state.DlcOrbsCollected, GameCatalog.Data.RelicOrbs.Count);
+        if (LocationForOrb(order) is not { } locationId)
         {
-            ArchipelagoPlugin.LogSource.LogInfo($"Relic orb #{order} is beyond the {GameCatalog.Data.RelicOrbs.Count} randomized orbs; ignored.");
+            ArchipelagoPlugin.LogSource.LogInfo($"Relic orb #{order} is beyond the randomized orbs; ignored.");
             return;
         }
 
+        var pending = PendingOrbReveals();
         state.OrbsCollected = order;
+        pending.Add(order);
         SaveState();
         ArchipelagoPlugin.LogSource.LogInfo($"Relic orb #{order} collected.");
-        CheckLocation(locationId);
-    }
-
-    /// <summary>
-    /// Records that the player picked up a DLC relic orb and reports the matching "Relic Orb 54 to 63" check straight
-    /// away. DLC orbs are counted on their own, because the game hands out DLC orb relics from a separate list.
-    /// Does nothing unless the seed uses the DLC.
-    /// </summary>
-    public void CollectDlcRelicOrb()
-    {
-        if (!IsActive || !DlcActive || state is null)
-            return;
-
-        var order = state.DlcOrbsCollected + 1;
-        if (GameCatalog.Data.LocationForDlcRelicOrb(order) is not { } locationId)
-        {
-            ArchipelagoPlugin.LogSource.LogInfo($"DLC relic orb #{order} is beyond the {GameCatalog.Data.Dlc.RelicOrbs.Count} randomized DLC orbs; ignored.");
-            return;
-        }
-
-        state.DlcOrbsCollected = order;
-        SaveState();
-        ArchipelagoPlugin.LogSource.LogInfo($"DLC relic orb #{order} collected.");
         CheckLocation(locationId);
     }
 
     /// <summary>What the multiworld holds at "Relic Orb <paramref name="order"/>", or null if it was not scouted.</summary>
     internal ScoutedOrb? ScoutedOrbAt(int order)
     {
-        if (GameCatalog.Data.LocationForRelicOrb(order) is not { } locationId ||
+        if (LocationForOrb(order) is not { } locationId ||
             !scoutedItems.TryGetValue(locationId, out var item))
             return null;
         int? relicDefId = null;
@@ -439,6 +441,8 @@ public sealed class ConnectionService
                 relicDefId = relic.DefId;
             else if (GameCatalog.Data.DefaultRelicForItem(item.ItemId) is { } defaultRelic)
                 relicDefId = defaultRelic.DefId;
+            else if (DlcActive && GameCatalog.Data.DlcRelicForItem(item.ItemId) is { } dlcRelic)
+                relicDefId = dlcRelic.DefId;
         }
         return new ScoutedOrb
         {
@@ -499,6 +503,9 @@ public sealed class ConnectionService
     {
         var catalog = GameCatalog.Data;
         var locationIds = catalog.RelicOrbs.Select(orb => catalog.RelicOrbLocationId(orb.Order - 1))
+            .Concat(DlcActive
+                ? catalog.Dlc.RelicOrbs.Select((_, index) => catalog.DlcRelicOrbLocationId(index))
+                : Enumerable.Empty<long>())
             .Concat(catalog.EmberTree.Select((_, index) => catalog.EmberTreeLocationId(index)))
             .Concat(catalog.WeaponMods.Select((_, index) => catalog.WeaponModLocationId(index)))
             .ToArray();
@@ -739,7 +746,19 @@ public sealed class ConnectionService
     {
         if (!IsActive)
             return;
+        GameActions.ApplySkillConvergence(
+            grant: SkillConvergenceMode == "at_start" || (SkillConvergenceMode == "multiworld" && conduitGemReceived),
+            withhold: WithholdsConduitGem);
         GameActions.ApplyHeat(ActiveHeat, RandomHeatAssortment, heatRunSeed, CuratedHeatDifficulty, DlcHeatModifiers, ChaosModifier, out _);
+    }
+
+    /// <summary>The boss's Conduit Gem was picked up while the multiworld holds it: take it away again.</summary>
+    public void NoteConduitGemPickup()
+    {
+        if (!WithholdsConduitGem)
+            return;
+        GameActions.ApplySkillConvergence(grant: false, withhold: true);
+        LastMessage = $"The {CatalogData.ConduitGemItemName} is somewhere in the multiworld.";
     }
 
     public void EnforceArchipelagoCoins()
@@ -1092,6 +1111,8 @@ public sealed class ConnectionService
             DlcHeatModifiers = DlcPolicy.ReadDlcActive(dlcHeatRaw);
             success.SlotData.TryGetValue("chaos_modifier", out var chaosRaw);
             ChaosModifier = DlcPolicy.ReadDlcActive(chaosRaw);
+            SkillConvergenceMode = ReadSlotString(success.SlotData, "skill_convergence", "normal");
+            conduitGemReceived = false;
             var maxHeat = HeatSolver.MaxHeatFor(DlcHeatModifiers, ChaosModifier);
             StartHeat = Math.Clamp(ReadSlotInt(success.SlotData, "start_heat", 0), 0, maxHeat);
             MinimumHeat = Math.Clamp(ReadSlotInt(success.SlotData, "minimum_heat", 15), 0, maxHeat);
@@ -1240,6 +1261,8 @@ public sealed class ConnectionService
                 }
                 if (GameCatalog.Data.IsHeatReductionItem(item.ItemId))
                     heatReductions++;
+                if (item.ItemId == GameCatalog.Data.ConduitGemItemId)
+                    conduitGemReceived = true;
                 if (GameCatalog.Data.FillerForItem(item.ItemId) is { Kind: "coin" } coinBundle)
                     coins += coinBundle.Amount;
             }
@@ -1325,6 +1348,12 @@ public sealed class ConnectionService
         if (GameCatalog.Data.IsHeatReductionItem(item.ItemId))
         {
             LastMessage = $"Received {CatalogData.HeatReductionItemName} (active heat: {ActiveHeat}).";
+            ArchipelagoPlugin.LogSource.LogInfo(LastMessage);
+            return true;
+        }
+        if (item.ItemId == GameCatalog.Data.ConduitGemItemId)
+        {
+            LastMessage = $"Received {CatalogData.ConduitGemItemName}. Talk to Evee in the hub.";
             ArchipelagoPlugin.LogSource.LogInfo(LastMessage);
             return true;
         }

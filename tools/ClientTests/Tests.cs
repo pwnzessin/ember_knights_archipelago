@@ -1354,6 +1354,19 @@ public class StandardSkillTests
     }
 }
 
+public class SharedOrbSequenceTests
+{
+    [Theory]
+    [InlineData(0, 0, 1)]
+    [InlineData(52, 0, 53)]
+    [InlineData(53, 0, 54)]
+    [InlineData(10, 4, 11)]
+    [InlineData(53, 4, 58)]
+    [InlineData(58, 4, 59)]
+    public void NextOrbSkipsOnlyTheChecksTheOldSeparateCounterSent(int highest, int separateDlc, int expected) =>
+        Assert.Equal(expected, DlcPolicy.NextOrbOrder(highest, separateDlc, 53));
+}
+
 public class LogBufferTests
 {
     [Fact]

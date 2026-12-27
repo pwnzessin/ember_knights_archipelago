@@ -132,6 +132,7 @@ public sealed class CatalogData
     public DlcCatalogDefinition Dlc { get; set; } = new();
 
     public const string HeatReductionItemName = "Heat Reduction";
+    public const string ConduitGemItemName = "Conduit Gem";
 
     private readonly Dictionary<long, string> locationNames = new();
     private readonly Dictionary<long, string> itemNames = new();
@@ -155,6 +156,7 @@ public sealed class CatalogData
     public long RelicOrbLocationId(int index) => IdBase + 7000 + index;
     public long RelicItemId(int index) => IdBase + 300 + index;
     public long HeatReductionItemId => IdBase + 400;
+    public long ConduitGemItemId => IdBase + 401;
     public long DefaultRelicItemId(int index) => IdBase + 600 + index;
 
     public long DlcSkillItemId(int index) => IdBase + 500 + index;
@@ -203,6 +205,7 @@ public sealed class CatalogData
             relicIndexByDefId[RelicOrbs[i].DefId] = i;
         }
         itemNames[HeatReductionItemId] = HeatReductionItemName;
+        itemNames[ConduitGemItemId] = ConduitGemItemName;
         for (var i = 0; i < DefaultRelics.Count; i++)
         {
             itemNames[DefaultRelicItemId(i)] = DefaultRelics[i].Name;

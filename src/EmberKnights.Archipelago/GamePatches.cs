@@ -63,16 +63,9 @@ internal static class RelicOrbPickupPatch
             var service = ArchipelagoPlugin.Instance.Service;
             if (!service.IsActive)
                 return;
-            var isBaseOrb = GameCatalog.Data.IsOrbRelic(__0);
-            var isDlcOrb = service.DlcActive && GameCatalog.Data.IsDlcOrbRelic(__0);
-            if (!isBaseOrb && !isDlcOrb)
+            if (!service.IsRandomizedOrbRelic(__0) || !Tracker.IsPickup(__0, __result))
                 return;
-            if (!Tracker.IsPickup(__0, __result))
-                return;
-            if (isBaseOrb)
-                service.CollectRelicOrb();
-            else
-                service.CollectDlcRelicOrb();
+            service.CollectRelicOrb();
         }
         catch (Exception exception)
         {
@@ -197,7 +190,7 @@ internal static class EsperTurnInPatch
             var defIds = new List<int>(pending.Count);
             for (var i = 0; i < pending.Count; i++)
                 defIds.Add(pending[i]);
-            __state = RelicOrbPolicy.CountPendingOrbRelics(defIds, GameCatalog.Data.IsOrbRelic);
+            __state = RelicOrbPolicy.CountPendingOrbRelics(defIds, service.IsRandomizedOrbRelic);
         }
         catch (Exception exception)
         {
@@ -249,7 +242,7 @@ internal static class EsperTurnInPatch
                 while (listIndex < identified!.Count)
                 {
                     var candidate = identified[listIndex];
-                    if (candidate is not null && GameCatalog.Data.IsOrbRelic(candidate.id))
+                    if (candidate is not null && service.IsRandomizedOrbRelic(candidate.id))
                     {
                         shown = candidate;
                         break;
@@ -1002,6 +995,22 @@ internal static class HeatMenuLock
         {
             PatchSafety.Report(hook, exception);
             return true;
+        }
+    }
+}
+[HarmonyPatch(typeof(GameCode.PlayerUtils), nameof(GameCode.PlayerUtils.PickupAbilityUpgradeUnlockDrop))]
+internal static class ConduitGemPickupPatch
+{
+    [HarmonyPostfix]
+    private static void Postfix()
+    {
+        try
+        {
+            ArchipelagoPlugin.Instance.Service.NoteConduitGemPickup();
+        }
+        catch (Exception exception)
+        {
+            PatchSafety.Report("PickupAbilityUpgradeUnlockDrop", exception);
         }
     }
 }

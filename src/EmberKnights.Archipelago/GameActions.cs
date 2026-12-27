@@ -435,6 +435,32 @@ public static class GameActions
         }
     }
 
+    /// <summary>
+    /// Controls only whether the save holds the Conduit Gem. A save where Evee already unlocked skill upgrades is left alone.
+    /// </summary>
+    public static void ApplySkillConvergence(bool grant, bool withhold)
+    {
+        try
+        {
+            var saveSlot = GameCode.Game?.LocalSaveSlot;
+            if (saveSlot is null)
+                return;
+            var current = saveSlot.AbilityUpgradeUnlockState;
+            if (grant && current == eAbilityUpgradeUnlockState.None)
+                saveSlot.AbilityUpgradeUnlockState = eAbilityUpgradeUnlockState.HasUnlockerDrop;
+            else if (withhold && current == eAbilityUpgradeUnlockState.HasUnlockerDrop)
+                saveSlot.AbilityUpgradeUnlockState = eAbilityUpgradeUnlockState.None;
+            else
+                return;
+            ArchipelagoPlugin.LogSource.LogInfo(
+                $"[Convergence] upgrade unlock state {current} -> {saveSlot.AbilityUpgradeUnlockState}.");
+        }
+        catch (Exception exception)
+        {
+            ArchipelagoPlugin.LogSource.LogWarning($"[Convergence] not ready: {exception.Message}");
+        }
+    }
+
     public static bool ApplyHeat(
         int targetHeat,
         bool randomAssortment,
@@ -454,6 +480,13 @@ public static class GameActions
             var saveSlot = game!.LocalSaveSlot;
             if (saveSlot is null)
                 return false;
+
+            // The compendium in the hub is restored from the start: the save records that as this cutscene being seen.
+            if (!saveSlot.HasSeenCutscene(eCutscene.ActivateCompendium))
+            {
+                saveSlot.MarkCutsceneAsSeen(eCutscene.ActivateCompendium);
+                ArchipelagoPlugin.LogSource.LogInfo("[Compendium] Marked the compendium as activated in this save.");
+            }
 
             // Unlock the Praxis Tear difficulty system from the very start of a new save.
             if (!saveSlot.HasSeenRegularPraxisDeath)
