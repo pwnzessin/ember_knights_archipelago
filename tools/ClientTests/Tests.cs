@@ -380,6 +380,24 @@ public class HeatSolverTests
         Assert.False(assortmentA.SequenceEqual(sequential));
     }
 
+    [Theory]
+    [InlineData(5, false, false)]
+    [InlineData(15, false, false)]
+    [InlineData(15, true, true)]
+    public void RandomAssortmentNearlyAlwaysIncludesEveryBossVariant(int heat, bool dlc, bool chaos)
+    {
+        var active = new int[4];
+        for (var seed = 1; seed <= 1000; seed++)
+        {
+            var ranks = HeatSolver.SolveRanks(heat, true, seed * 7919, false, dlc, chaos);
+            Assert.Equal(heat, HeatSolver.CalculateTotalHeat(ranks, Catalog));
+            for (var bit = 0; bit < 4; bit++)
+                if ((ranks[HeatSolver.PantheonModId] & (1 << bit)) != 0)
+                    active[bit]++;
+        }
+        Assert.All(active, count => Assert.InRange(count, 850, 1000));
+    }
+
     [Fact]
     public void FixedSeedOnlyEverRemovesDebuffsAsHeatDrops()
     {

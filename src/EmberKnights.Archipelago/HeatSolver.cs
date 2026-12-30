@@ -11,6 +11,8 @@ public static class HeatSolver
     public const int MaxBaseHeat = 55;
     public const int MaxDlcHeat = 71;
     public const int ChaosModId = 17;
+    public const int PantheonModId = 7;
+    private const double BossVariantBias = 0.9;
     public const int ChaosHeat = 3;
     private const int UnitStepCapacity = 39;
 
@@ -237,6 +239,8 @@ public static class HeatSolver
             : BuildRandomSchedule(randomSeed);
         if ((dlcModifiers || chaos) && !curatedTiers)
             schedule = AddExtraSteps(schedule, randomSeed, ExtraSteps(dlcModifiers, chaos).ToArray());
+        if (!curatedTiers)
+            schedule = FavorBossVariants(schedule, randomSeed);
         var sum = 0;
         var endIndex = 0;
         for (var i = 0; i < schedule.Length; i++)
@@ -250,12 +254,16 @@ public static class HeatSolver
         var overshoot = sum - clamped;
         var active = new bool[endIndex + 1];
         Array.Fill(active, true);
-        for (var i = endIndex - 1; i >= 0 && overshoot > 0; i--)
+        // Boss variants are multiworld checks, so they are only backed off when nothing else is left.
+        foreach (var pantheonToo in new[] { false, true })
         {
-            if (schedule[i].Backoffable)
+            for (var i = endIndex - 1; i >= 0 && overshoot > 0; i--)
             {
-                active[i] = false;
-                overshoot--;
+                if (active[i] && schedule[i].Backoffable && (pantheonToo || schedule[i].ModId != PantheonModId))
+                {
+                    active[i] = false;
+                    overshoot--;
+                }
             }
         }
 
@@ -271,6 +279,24 @@ public static class HeatSolver
         }
 
         return ranks;
+    }
+
+    /// <summary>
+    /// Moves each Pantheon (boss variant) step to the front of a random schedule with a high chance, so it is nearly
+    /// always part of the roll. The same seed always moves the same steps.
+    /// </summary>
+    private static ScheduleStep[] FavorBossVariants(ScheduleStep[] schedule, int randomSeed)
+    {
+        var rng = new Random(randomSeed ^ 0x1B873593);
+        var favored = new List<ScheduleStep>();
+        var others = new List<ScheduleStep>();
+        foreach (var step in schedule)
+        {
+            var favor = step.ModId == PantheonModId && rng.NextDouble() < BossVariantBias;
+            (favor ? favored : others).Add(step);
+        }
+
+        return favored.Concat(others).ToArray();
     }
 
     /// <summary>

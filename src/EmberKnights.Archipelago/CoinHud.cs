@@ -34,6 +34,11 @@ internal static class CoinHud
     private static string rendered = "";
     private static bool loggedBuild;
     private static bool loggedMissing;
+    private static CanvasGroup? group;
+    private static int lastCoins = -1;
+    // In a run the game shows a currency only for a moment after it is received; the coin row does the same.
+    private const float RunHoldSeconds = 4f;
+    private static readonly FocusFade runFade = new(RunHoldSeconds, 0.25f, 0.6f);
 
     public static void Tick()
     {
@@ -62,7 +67,19 @@ internal static class CoinHud
             if (!active || label == null)
                 return;
 
-            var text = service!.AvailableArchipelagoCoins.ToString();
+            var coins = service!.AvailableArchipelagoCoins;
+            var now = Time.realtimeSinceStartup;
+            if (coins != lastCoins)
+            {
+                lastCoins = coins;
+                runFade.Poke(now);
+            }
+            var fadeAlpha = runFade.Tick(now);
+            var area = (int)(GameCode.Game?.World?.currentArea?.areaName ?? 0);
+            if (group != null)
+                group.alpha = DlcPolicy.IsRunWorld(area, dlcActive: true) ? fadeAlpha : 1f;
+
+            var text = coins.ToString();
             if (!string.Equals(text, rendered, StringComparison.Ordinal))
             {
                 rendered = text;
@@ -128,6 +145,9 @@ internal static class CoinHud
         rowRect.sizeDelta = ashRow.sizeDelta;
         rowRect.anchoredPosition = new Vector2(ashRow.anchoredPosition.x, ashRow.anchoredPosition.y - step);
         rowRect.localScale = Vector3.one;
+        group = row.AddComponent<CanvasGroup>();
+        group.interactable = false;
+        group.blocksRaycasts = false;
 
         // Icon. The game's Ember icon is an image anchored to the CENTRE of its row, so its position is measured from the
         // row's middle, while this row's icon is anchored to the left edge. The coin is placed over the Ember icon's own

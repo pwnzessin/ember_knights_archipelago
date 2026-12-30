@@ -11,7 +11,7 @@ public sealed class ArchipelagoPlugin : BasePlugin
 {
     public const string PluginGuid = "com.emberknights.archipelago";
     public const string PluginName = "Ember Knights Archipelago";
-    public const string PluginVersion = "1.7.3";
+    public const string PluginVersion = "1.7.31";
 
     public static ArchipelagoPlugin Instance { get; private set; } = null!;
     public static ManualLogSource LogSource => Instance.Log;
@@ -62,7 +62,7 @@ public sealed class ArchipelagoPlugin : BasePlugin
             "Gameplay",
             "heat_mode",
             "random_assortment",
-            "Fallback heat mode ('random_assortment', 'curated_heat_difficulty', or 'sequential') when slot data does not specify it.");
+            "Fallback heat mode ('random_assortment' or 'curated_heat_difficulty') when slot data does not specify it.");
         HeatReroll = Config.Bind(
             "Gameplay",
             "heat_reroll",
