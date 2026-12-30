@@ -7,7 +7,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>EmberKnights.Archipelago</AssemblyName>
     <RootNamespace>EmberKnights.Archipelago</RootNamespace>
-    <Version>1.7.31</Version>
+    <Version>1.8.0</Version>
     <Deterministic>true</Deterministic>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
@@ -37,6 +37,7 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="catalog.json" LogicalName="EmberKnights.Archipelago.catalog.json" />
+    <EmbeddedResource Include="Assets\archipelago_card_256.png" LogicalName="EmberKnights.Archipelago.archipelago_card_256.png" />
     <EmbeddedResource Include="Assets\archipelago_coin_32.png" LogicalName="EmberKnights.Archipelago.archipelago_coin_32.png" />
   </ItemGroup>
 </Project>

@@ -373,14 +373,18 @@ public sealed class ConnectionService
     /// Picks what Esper's reveal shows for the orbs being handed in (see <see cref="RelicOrbPolicy.ChooseReveals"/>)
     /// and records them as shown. Returns one entry per orb, or <c>null</c> when the game should play its own reveal.
     /// </summary>
-    internal OrbReveal[]? TakeOrbReveals(int orbsHandedIn)
+    internal OrbReveal[]? TakeOrbReveals(int orbsHandedIn, out ScoutedOrb?[] items)
     {
+        items = Array.Empty<ScoutedOrb?>();
         if (!IsActive || state is null || orbsHandedIn <= 0)
             return null;
         var pending = PendingOrbReveals();
         var chosen = RelicOrbPolicy.ChooseReveals(0, orbsHandedIn, pending.Count, slot => ScoutedOrbAt(pending[slot - 1]));
         // Orbs are identified in the order they were picked up, including ones whose item could not be shown.
         var shown = Math.Min(orbsHandedIn, pending.Count);
+        items = new ScoutedOrb?[chosen.Length];
+        for (var i = 0; i < shown; i++)
+            items[i] = ScoutedOrbAt(pending[i]);
         pending.RemoveRange(0, shown);
         state.RelicsRevealed += shown;
         SaveState();

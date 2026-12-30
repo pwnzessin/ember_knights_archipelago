@@ -215,6 +215,32 @@ internal static class EsperTurnInPatch
     }
 
     /// <summary>
+    /// Puts a Common relic in the slot, so the card has the plain frame whatever the orb's own relic was, and marks it
+    /// to be redrawn as the Archipelago item.
+    /// </summary>
+    private static void ShowAsArchipelagoCard(
+        Il2CppSystem.Collections.Generic.List<XRelicDef> identified,
+        Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<XRelicDef> allRelics,
+        int listIndex,
+        ScoutedOrb scouted)
+    {
+        var used = new HashSet<int>();
+        for (var i = 0; i < identified.Count; i++)
+            used.Add(identified[i].id);
+        for (var i = 0; i < allRelics.Length; i++)
+        {
+            var common = allRelics[i];
+            if (common is null || used.Contains(common.id) || common.Rarity.ToString() != "Common" ||
+                !GameCatalog.Data.IsDefaultRelic(common.id))
+                continue;
+            identified[listIndex] = common;
+            break;
+        }
+
+        EsperCards.Add(identified[listIndex].id, scouted);
+    }
+
+    /// <summary>
     /// The reveal cutscene walks <c>RoomCMP.UnknownRelicsIdentified</c>. For every orb relic in it the game would
     /// show its own relic. Show what the multiworld really holds for that orb instead: when it is one of this
     /// game's relics the cutscene shows that relic, and when it is anything else (another player's item, gold, a
@@ -222,7 +248,8 @@ internal static class EsperTurnInPatch
     /// </summary>
     private static void ShowRevealedItems(ConnectionService service, GameCode.XRoomCMP? roomCmp, int orbsHandedIn)
     {
-        if (service.TakeOrbReveals(orbsHandedIn) is not { } reveals)
+        EsperCards.Clear();
+        if (service.TakeOrbReveals(orbsHandedIn, out var items) is not { } reveals)
             return;
 
         var identified = roomCmp?.UnknownRelicsIdentified;
@@ -260,6 +287,8 @@ internal static class EsperTurnInPatch
             else if (reveal.Text is { } text)
             {
                 service.ShowEsperMessage(text);
+                if (shown is not null && items[slot - 1] is { } scouted)
+                    ShowAsArchipelagoCard(identified!, allRelics!, listIndex, scouted);
             }
 
             if (shown is not null)
